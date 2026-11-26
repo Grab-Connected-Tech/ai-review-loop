@@ -9,7 +9,8 @@ Automates the "one AI writes, another AI reviews, repeat" loop between Claude Co
 3. In any git repo, commit or stash first, then:
    - Claude Code: `/review-loop <task>` (Gemini reviews)
    - Gemini CLI: `/review-loop <task>` (Claude reviews)
-   - Change the round cap for one task: `/review-loop rounds=8 <task>` (default 5)
+   - Per-task overrides, in any order before the task: `/review-loop reviewer=claude rounds=8 <task>`
+     (`reviewer` defaults to the other CLI; `rounds` defaults to 5)
    - Override for a whole session: start the CLI with `AI_REVIEWER=<name>` and/or `AI_REVIEW_MAX_ROUNDS=<n>`.
 
 When the worker first runs `ai-review`, allow that command permanently so the loop doesn't stop for approval each round.
