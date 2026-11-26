@@ -9,7 +9,8 @@ Automates the "one AI writes, another AI reviews, repeat" loop between Claude Co
 3. In any git repo, commit or stash first, then:
    - Claude Code: `/review-loop <task>` (Gemini reviews)
    - Gemini CLI: `/review-loop <task>` (Claude reviews)
-   - Override the reviewer for a session: start the CLI with `AI_REVIEWER=<name>`.
+   - Change the round cap for one task: `/review-loop rounds=8 <task>` (default 5)
+   - Override for a whole session: start the CLI with `AI_REVIEWER=<name>` and/or `AI_REVIEW_MAX_ROUNDS=<n>`.
 
 When the worker first runs `ai-review`, allow that command permanently so the loop doesn't stop for approval each round.
 
@@ -28,7 +29,7 @@ When the worker first runs `ai-review`, allow that command permanently so the lo
                                    │  findings with file:line, or "LGTM"
                                    ▼
                               WORKER judges each finding: fix or reject (with reason)
-                                   └── repeat, max 3 rounds, until LGTM
+                                   └── repeat until LGTM, or ai-review replies STOP (round cap)
 ```
 
 ### Components
@@ -46,12 +47,12 @@ When the worker first runs `ai-review`, allow that command permanently so the lo
 - **CLIs, not MCP and not desktop apps.** Every vendor ships a headless CLI that uses the subscription login and can read the repo. A shell script is enough. MCP would only be worth adding to reach desktop chat apps, which can't see the repo anyway.
 - **The worker decides.** The reviewer only reports findings. The worker that has the full context accepts or rejects each one and gives reasons. This matches the manual flow ("if it agrees with the findings").
 - **Notes between rounds.** Earlier findings and decisions go back to the reviewer, so a rejected point isn't raised again every round.
-- **Hard stop at 3 rounds, or the `LGTM` sentinel**, so two models can't loop forever.
+- **The round cap is enforced by the script, not the model.** `ai-review` keeps a counter in `.git/ai-review-round`. Past `AI_REVIEW_MAX_ROUNDS` (default 5), it refuses to call the reviewer and replies `STOP`, so a worker that ignores its instructions still can't spend quota forever. The counter resets on `LGTM`, at the cap, or after 60 minutes idle.
 - **Diff is `git diff HEAD` plus intent-to-add**, so new untracked files are reviewed too. Commit before starting so the diff contains only this task.
 
 ### Adding a provider (e.g. OpenAI Codex)
 
-1. Add a line to the `case` in `bin/ai-review`: `codex) codex exec "$prompt" ;;`
+1. Add a line to the `case` in `bin/ai-review`: `codex) cmd=(codex exec) ;;`
 2. Optionally add a worker command for that CLI (Codex: `~/.codex/prompts/review-loop.md`, the same text as the Claude one) and a matching `ln` line in `install.sh`.
 
 ### Known limits

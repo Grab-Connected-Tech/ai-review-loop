@@ -1,14 +1,35 @@
 #!/bin/bash
 # usage: ai-review <gemini|claude> ["notes from previous rounds"]
+# env:   AI_REVIEWER (default gemini), AI_REVIEW_MAX_ROUNDS (default 5)
 set -euo pipefail
 
 reviewer="${1:-${AI_REVIEWER:-gemini}}"
 notes="${2:-}"
+max="${AI_REVIEW_MAX_ROUNDS:-5}"
+
+[[ "$max" =~ ^[1-9][0-9]*$ ]] || { echo "AI_REVIEW_MAX_ROUNDS must be a positive integer, got: $max" >&2; exit 1; }
+case "$reviewer" in
+  gemini) cmd=(gemini -p) ;;
+  claude) cmd=(claude -p) ;;
+  *) echo "unknown reviewer: $reviewer" >&2; exit 1 ;;
+esac
 
 # Intent-to-add so brand-new untracked files appear in `git diff HEAD`.
 git add -N .
 diff=$(git diff HEAD)
 [ -z "$diff" ] && { echo "No changes to review."; exit 0; }
+
+# Hard round cap, enforced here, not by the worker model. The counter resets on LGTM, on hitting
+# the cap, or when it's over an hour old (an abandoned loop must not eat into the next one).
+counter="$(git rev-parse --git-dir)/ai-review-round"
+[ -n "$(find "$counter" -mmin +60 2>/dev/null)" ] && rm -f "$counter"
+round=$(( $(cat "$counter" 2>/dev/null || echo 0) + 1 ))
+if (( round > max )); then
+  rm -f "$counter"
+  echo "STOP: max review rounds ($max) reached. Do not call ai-review again. Summarize unresolved findings for the user."
+  exit 0
+fi
+echo "$round" > "$counter"
 
 # ponytail: diff goes in argv; macOS caps args at ~1MB. Switch to stdin if you hit "argument list too long".
 prompt="You are a strict senior reviewer. Review this diff for bugs, missed edge cases, regressions and anything QA would bounce. You may read other files in the repo for context. List concrete findings with file:line. If nothing is worth changing, reply with exactly: LGTM
@@ -19,8 +40,8 @@ ${notes:-none}
 DIFF:
 $diff"
 
-case "$reviewer" in
-  gemini) gemini -p "$prompt" ;;
-  claude) claude -p "$prompt" ;;
-  *) echo "unknown reviewer: $reviewer" >&2; exit 1 ;;
-esac
+out=$("${cmd[@]}" "$prompt")
+echo "[review round $round/$max]"
+echo "$out"
+[ "$(echo "$out" | tr -d '[:space:]')" = "LGTM" ] && rm -f "$counter"
+exit 0
