@@ -1,0 +1,61 @@
+# ai-review-loop
+
+Automates the "one AI writes, another AI reviews, repeat" loop between Claude Code and Gemini CLI, using the subscriptions you already have (no API keys).
+
+## Setup
+
+1. Install and log in to both CLIs with your subscription accounts (`claude`, `gemini`).
+2. `./install.sh`
+3. In any git repo, commit or stash first, then:
+   - Claude Code: `/review-loop <task>` (Gemini reviews)
+   - Gemini CLI: `/review-loop <task>` (Claude reviews)
+   - Override the reviewer for a session: start the CLI with `AI_REVIEWER=<name>`.
+
+When the worker first runs `ai-review`, allow that command permanently so the loop doesn't stop for approval each round.
+
+## Architecture
+
+```
+ you ── /review-loop <task> ──▶ WORKER CLI (Claude Code or Gemini CLI)
+                                   │  1. implements the task
+                                   │  2. runs shell: ai-review <reviewer> "<notes>"
+                                   ▼
+                              bin/ai-review
+                                   │  git add -N . ; git diff HEAD
+                                   │  builds review prompt (diff + prior-round notes)
+                                   ▼
+                              REVIEWER CLI (gemini -p / claude -p), headless
+                                   │  findings with file:line, or "LGTM"
+                                   ▼
+                              WORKER judges each finding: fix or reject (with reason)
+                                   └── repeat, max 3 rounds, until LGTM
+```
+
+### Components
+
+| File | Installed to | Role |
+|---|---|---|
+| `bin/ai-review` | `~/.local/bin/ai-review` | Provider-agnostic reviewer. Collects the diff, builds the prompt and dispatches to a reviewer CLI. The only place that knows about specific providers. |
+| `commands/claude/review-loop.md` | `~/.claude/commands/` | Loop instructions for Claude Code as worker. Default reviewer: gemini. |
+| `commands/gemini/review-loop.toml` | `~/.gemini/commands/` | Same loop for Gemini CLI as worker. Default reviewer: claude. |
+| `install.sh` | | Symlinks the files above, so edits here go live immediately. |
+| `test/check.sh` | | Self-check using a stub reviewer (no quota used). |
+
+### Design decisions
+
+- **CLIs, not MCP and not desktop apps.** Every vendor ships a headless CLI that uses the subscription login and can read the repo. A shell script is enough. MCP would only be worth adding to reach desktop chat apps, which can't see the repo anyway.
+- **The worker decides.** The reviewer only reports findings. The worker that has the full context accepts or rejects each one and gives reasons. This matches the manual flow ("if it agrees with the findings").
+- **Notes between rounds.** Earlier findings and decisions go back to the reviewer, so a rejected point isn't raised again every round.
+- **Hard stop at 3 rounds, or the `LGTM` sentinel**, so two models can't loop forever.
+- **Diff is `git diff HEAD` plus intent-to-add**, so new untracked files are reviewed too. Commit before starting so the diff contains only this task.
+
+### Adding a provider (e.g. OpenAI Codex)
+
+1. Add a line to the `case` in `bin/ai-review`: `codex) codex exec "$prompt" ;;`
+2. Optionally add a worker command for that CLI (Codex: `~/.codex/prompts/review-loop.md`, the same text as the Claude one) and a matching `ln` line in `install.sh`.
+
+### Known limits
+
+- The diff is passed as an argument. macOS caps arguments at about 1 MB, so a huge diff fails with "argument list too long". Switch to stdin if that happens.
+- `git add -N .` marks untracked files as intent-to-add in the index. It's harmless and respects `.gitignore`. Undo it with `git reset <file>` if needed.
+- Each round uses quota from both subscriptions.

@@ -1,0 +1,26 @@
+#!/bin/bash
+# usage: ai-review <gemini|claude> ["notes from previous rounds"]
+set -euo pipefail
+
+reviewer="${1:-${AI_REVIEWER:-gemini}}"
+notes="${2:-}"
+
+# Intent-to-add so brand-new untracked files appear in `git diff HEAD`.
+git add -N .
+diff=$(git diff HEAD)
+[ -z "$diff" ] && { echo "No changes to review."; exit 0; }
+
+# ponytail: diff goes in argv; macOS caps args at ~1MB. Switch to stdin if you hit "argument list too long".
+prompt="You are a strict senior reviewer. Review this diff for bugs, missed edge cases, regressions and anything QA would bounce. You may read other files in the repo for context. List concrete findings with file:line. If nothing is worth changing, reply with exactly: LGTM
+
+Already discussed in earlier rounds (do not repeat unless still broken):
+${notes:-none}
+
+DIFF:
+$diff"
+
+case "$reviewer" in
+  gemini) gemini -p "$prompt" ;;
+  claude) claude -p "$prompt" ;;
+  *) echo "unknown reviewer: $reviewer" >&2; exit 1 ;;
+esac
