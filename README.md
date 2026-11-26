@@ -157,6 +157,7 @@ To change what reviewers focus on (security, performance, house style), edit thi
 - **CLIs, not MCP or desktop apps.** Every vendor ships a headless CLI that signs in with your subscription and can read the repo, so a shell script is enough. MCP would only help reach desktop chat apps, which can't see your code anyway.
 - **The cap is enforced by the script, not the model.** The round counter lives in `.git/ai-review-round` and resets on `LGTM`, at the cap, or after 60 minutes idle.
 - **The reviewer is time-boxed.** `agy` runs with `--print-timeout 10m`, so a stuck reviewer can't hang the loop.
+- **Always runs from the repo root.** Wherever the worker calls it from, `ai-review` switches to the git root first, so the reviewer sees the whole project and no new file is missed.
 - **New files are reviewed too.** `git add -N .` marks untracked files as intent-to-add so they appear in `git diff HEAD`.
 
 ## 🔌 Adding another AI

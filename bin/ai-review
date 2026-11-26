@@ -16,6 +16,10 @@ case "$reviewer" in
   *) echo "unknown reviewer: $reviewer" >&2; exit 1 ;;
 esac
 
+# Work from the repo root: `git add -N .` only covers the current folder, and the reviewer
+# should see the whole project, not just the subfolder the worker happened to be in.
+cd "$(git rev-parse --show-toplevel)"
+
 # Intent-to-add so brand-new untracked files appear in `git diff HEAD`.
 git add -N .
 diff=$(git diff HEAD)

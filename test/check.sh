@@ -15,8 +15,9 @@ git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m i
 
 [ "$("$script" agy t)" = "No changes to review." ] || fail "clean repo"
 
-echo hello > new_file.txt
-out=$("$script" agy "add a greeting file" "round 1 notes")
+# Called from a subfolder, a new file at the repo root must still be reviewed.
+mkdir sub && echo hello > new_file.txt
+out=$(cd sub && "$script" agy "add a greeting file" "round 1 notes")
 grep -q "new_file.txt" <<<"$out" || fail "untracked file missing from diff"
 grep -q "round 1 notes" <<<"$out" || fail "notes not passed"
 grep -q "add a greeting file" <<<"$out" || fail "task not passed"
