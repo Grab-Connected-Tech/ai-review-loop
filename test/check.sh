@@ -6,7 +6,7 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 
 mkdir "$tmp/stub" "$tmp/repo"
 # Stub echoes the prompt it was given, or $STUB_OUT if set.
-printf '#!/bin/bash\necho "${STUB_OUT:-$2}"\n' > "$tmp/stub/agy"; chmod +x "$tmp/stub/agy"
+printf '#!/bin/bash\necho "${STUB_OUT:-${@: -1}}"\n' > "$tmp/stub/agy"; chmod +x "$tmp/stub/agy"
 export PATH="$tmp/stub:$PATH"
 fail() { echo "FAIL: $1"; exit 1; }
 
