@@ -1,67 +1,193 @@
-# ai-review-loop
+<div align="center">
 
-Automates the "one AI writes, another AI reviews, repeat" loop between Claude Code and Google Antigravity CLI (`agy`), using the subscriptions you already have (no API keys).
+# 🔁 ai-review-loop
 
-## Setup
+**One AI writes the code. A different AI reviews it. They go back and forth until the reviewer says LGTM.**
 
-1. Install and log in to both CLIs with your subscription accounts (`claude`, `agy`). Run `agy` once interactively to sign in; headless runs reuse that login.
-2. `./install.sh`
-3. In any git repo, commit or stash first, then:
-   - Claude Code: `/review-loop <task>` (Antigravity reviews)
-   - Per-task overrides, in any order before the task: `/review-loop reviewer=claude rounds=8 <task>`
-     (`reviewer` defaults to the other CLI; `rounds` defaults to 5)
-   - Override for a whole session: start the CLI with `AI_REVIEWER=<name>` and/or `AI_REVIEW_MAX_ROUNDS=<n>`.
+The review step runs automatically, using the subscriptions you already pay for. No API keys.
 
-When the worker first runs `ai-review`, allow that command permanently so the loop doesn't stop for approval each round.
+![shell](https://img.shields.io/badge/shell-bash-4EAA25?logo=gnubash&logoColor=white)
+![Claude Code](https://img.shields.io/badge/worker-Claude%20Code-D97757)
+![Antigravity](https://img.shields.io/badge/reviewer-Antigravity%20CLI-4285F4?logo=google&logoColor=white)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 
-## Architecture
+</div>
+
+---
+
+## 🤔 The problem
+
+A single AI coding assistant tends to miss its own blind spots: an empty list that crashes, a requirement that slipped, an edge case QA will find in five minutes. A second model with different training catches a lot of these.
+
+The manual version of that works, but it's tedious:
 
 ```
- you ── /review-loop <task> ──▶ WORKER CLI (Claude Code)
-                                   │  1. implements the task
-                                   │  2. runs shell: ai-review <reviewer> "<task>" "<notes>"
-                                   ▼
-                              bin/ai-review
-                                   │  git add -N . ; git diff HEAD
-                                   │  builds review prompt (task + diff + prior-round notes)
-                                   ▼
-                              REVIEWER CLI (agy -p / claude -p), headless
-                                   │  findings with file:line, or "LGTM"
-                                   ▼
-                              WORKER judges each finding: fix or reject (with reason)
-                                   └── repeat until LGTM, or ai-review replies STOP (round cap)
+Claude does the task ─▶ copy diff ─▶ paste to Gemini ─▶ copy review ─▶ paste to Claude
+        ▲                                                                    │
+        └──────────── Claude fixes what it agrees with ◀────────────────────┘
+                         ...repeat until clean, by hand
+```
+
+**ai-review-loop removes the copy-paste.** You type one command and get back finished work plus a table of what the reviewer found, what was fixed and why anything was rejected. That means fewer tickets bounced back from QA.
+
+## ✨ What you get
+
+- **📋 Task-aware reviews.** The reviewer sees the original task, not just the diff, so it flags missing requirements as well as bugs.
+- **🧠 The worker decides.** The AI that did the work judges each finding: it fixes what it agrees with and explains what it rejects. The reviewer never edits code.
+- **🛑 A hard stop.** The round limit (default 5) is enforced by the script, not the model, so the loop can't run forever even if a model ignores its instructions.
+- **🗒️ Memory between rounds.** Earlier findings and decisions go back to the reviewer, so it doesn't repeat points that were already settled.
+- **🔌 Easy to extend.** Adding a new AI CLI is one line.
+- **💳 Uses your subscriptions.** Each CLI signs in with its own subscription. No API keys, no per-token billing.
+
+## 🚀 Quick start
+
+### 1. Install the CLIs
+
+| CLI | Install | Sign in |
+|---|---|---|
+| **Claude Code** | `curl -fsSL https://claude.ai/install.sh \| bash` | run `claude` once |
+| **Antigravity CLI** | see [antigravity.google](https://antigravity.google) | run `agy` once |
+
+> The Claude Code **VS Code extension** can run the loop as the worker on its own. The standalone `claude` CLI is only needed if Claude should be a *reviewer*.
+
+### 2. Install ai-review-loop
+
+```bash
+git clone <this-repo> ~/Projects/ai-review-loop
+cd ~/Projects/ai-review-loop
+./install.sh
+```
+
+The installer *symlinks* files into `~/.local/bin` and `~/.claude/commands`, so any edit in this repo takes effect immediately. Make sure `~/.local/bin` is on your `PATH`.
+
+### 3. Use it
+
+Commit or stash first, so the diff contains only this task. Then, in Claude Code (terminal or VS Code):
+
+```
+/review-loop add retry with exponential backoff to the payment webhook handler
+```
+
+The first time Claude runs `ai-review`, choose **always allow** so later rounds don't stop to ask for permission.
+
+## 🎛️ Options
+
+Put options before the task, in any order:
+
+```
+/review-loop rounds=3 fix the date parsing bug
+/review-loop reviewer=claude fix the date parsing bug
+/review-loop reviewer=claude rounds=8 refactor the invoice exporter
+```
+
+| Option | Default | What it does |
+|---|---|---|
+| `reviewer=NAME` | `agy` | Which CLI reviews: `agy` or `claude` |
+| `rounds=N` | `5` | Maximum review rounds before the loop stops |
+
+**Defaults for a whole project or machine** go in Claude Code settings (`.claude/settings.local.json` for one project, `~/.claude/settings.json` for everything). Per-task options override these.
+
+```json
+{ "env": { "AI_REVIEWER": "claude", "AI_REVIEW_MAX_ROUNDS": "3" } }
+```
+
+## 🎬 What a run looks like
+
+```
+You:     /review-loop make avg() return the average of a list of numbers
+
+Claude:  [implements: return sum(xs) / len(xs)]
+
+[review round 1/5]  ← Antigravity
+  - m.py:2: avg([]) raises ZeroDivisionError. Guard empty input.
+
+Claude:  agrees → raises ValueError on empty list
+
+[review round 2/5]  ← Antigravity
+  LGTM
+
+| Finding                     | Result | Reason |
+|-----------------------------|--------|--------|
+| ZeroDivisionError on []     | fixed  |        |
+```
+
+## 🏗️ How it works
+
+```mermaid
+flowchart TD
+    U([You]) -- "/review-loop task" --> W["🧑‍💻 Worker: Claude Code<br/>implements the task"]
+    W -- "ai-review agy 'task' 'notes'" --> S["⚙️ bin/ai-review<br/>• git diff (incl. new files)<br/>• builds prompt: task + notes + diff<br/>• enforces round cap"]
+    S -- "agy -p / claude -p" --> R["🔍 Reviewer (headless)<br/>reads diff + repo"]
+    R -- "findings or LGTM" --> W
+    W -- "fix what it agrees with,<br/>reject the rest with reasons" --> S
+    S -- "STOP at round cap" --> W
+    W -- "summary table" --> U
 ```
 
 ### Components
 
 | File | Installed to | Role |
 |---|---|---|
-| `bin/ai-review` | `~/.local/bin/ai-review` | Provider-agnostic reviewer. Collects the diff, builds the prompt and dispatches to a reviewer CLI. The only place that knows about specific providers. |
-| `commands/claude/review-loop.md` | `~/.claude/commands/` | Loop instructions for Claude Code as worker. Default reviewer: agy. |
-| `commands/gemini/review-loop.toml` | `~/.gemini/commands/` | Same loop with Gemini CLI as the worker. Default reviewer: claude. Inactive: Gemini CLI no longer accepts consumer (AI Pro/Ultra) logins. Kept for when an Antigravity worker command is added. |
-| `install.sh` | | Symlinks the files above, so edits here go live immediately. |
-| `test/check.sh` | | Self-check using a stub reviewer (no quota used). |
+| [`bin/ai-review`](bin/ai-review) | `~/.local/bin/ai-review` | Reviewer gateway: collects the diff, builds the prompt, enforces the round cap and calls the reviewer CLI. **The only file that knows about specific providers.** |
+| [`commands/claude/review-loop.md`](commands/claude/review-loop.md) | `~/.claude/commands/` | `/review-loop` for Claude Code as worker |
+| [`commands/gemini/review-loop.toml`](commands/gemini/review-loop.toml) | `~/.gemini/commands/` | Same loop for Gemini CLI as worker. *Inactive*: Gemini CLI no longer accepts AI Pro/Ultra logins (see [History](#-history)). |
+| [`install.sh`](install.sh) | | Symlinks everything into place |
+| [`test/check.sh`](test/check.sh) | | Self-check with a stand-in reviewer (uses no quota) |
+
+### The reviewer prompt
+
+The reviewer receives this every round:
+
+```
+You are a strict senior reviewer. The author was given the task below and produced the diff below. Check that:
+1. The diff fully accomplishes the task: flag any requirement that is missing, partial, or misunderstood.
+2. It has no bugs, missed edge cases, regressions or anything QA would bounce.
+You may read other files in the repo for context. List concrete findings with file:line.
+If nothing is worth changing, reply with exactly: LGTM
+
+TASK:            <your task>
+Already discussed in earlier rounds:  <previous findings + decisions>
+DIFF:            <git diff HEAD>
+```
+
+To change what reviewers focus on (security, performance, house style), edit this prompt in [`bin/ai-review`](bin/ai-review).
 
 ### Design decisions
 
-- **CLIs, not MCP and not desktop apps.** Every vendor ships a headless CLI that uses the subscription login and can read the repo. A shell script is enough. MCP would only be worth adding to reach desktop chat apps, which can't see the repo anyway.
-- **The worker decides.** The reviewer only reports findings. The worker that has the full context accepts or rejects each one and gives reasons. This matches the manual flow ("if it agrees with the findings").
-- **The reviewer sees the original task**, so it checks for missing or misunderstood requirements, not just bugs in the lines that changed.
-- **Notes between rounds.** Earlier findings and decisions go back to the reviewer, so a rejected point isn't raised again every round.
-- **The round cap is enforced by the script, not the model.** `ai-review` keeps a counter in `.git/ai-review-round`. Past `AI_REVIEW_MAX_ROUNDS` (default 5), it refuses to call the reviewer and replies `STOP`, so a worker that ignores its instructions still can't spend quota forever. The counter resets on `LGTM`, at the cap, or after 60 minutes idle.
-- **Diff is `git diff HEAD` plus intent-to-add**, so new untracked files are reviewed too. Commit before starting so the diff contains only this task.
+- **CLIs, not MCP or desktop apps.** Every vendor ships a headless CLI that signs in with your subscription and can read the repo, so a shell script is enough. MCP would only help reach desktop chat apps, which can't see your code anyway.
+- **The cap is enforced by the script, not the model.** The round counter lives in `.git/ai-review-round` and resets on `LGTM`, at the cap, or after 60 minutes idle.
+- **The reviewer is time-boxed.** `agy` runs with `--print-timeout 10m`, so a stuck reviewer can't hang the loop.
+- **New files are reviewed too.** `git add -N .` marks untracked files as intent-to-add so they appear in `git diff HEAD`.
 
-### Adding a provider (e.g. OpenAI Codex)
+## 🔌 Adding another AI
 
-1. Add a line to the `case` in `bin/ai-review`: `codex) cmd=(codex exec) ;;`
-2. Optionally add a worker command for that CLI (Codex: `~/.codex/prompts/review-loop.md`, the same text as the Claude one) and a matching `ln` line in `install.sh`.
+For example, OpenAI Codex:
 
-### History
+1. **As a reviewer:** add one line to the `case` in [`bin/ai-review`](bin/ai-review):
+   ```bash
+   codex)  cmd=(codex exec) ;;
+   ```
+   Then use `/review-loop reviewer=codex ...`.
+2. **As a worker (optional):** copy `commands/claude/review-loop.md` into that CLI's command folder (Codex: `~/.codex/prompts/`) and add a matching `ln` line to `install.sh`.
 
-- **2026-11-26:** Gemini CLI stopped accepting Google AI Pro/Ultra sign-ins (consumer tiers were retired on 2026-06-18, and users are sent to Antigravity). The reviewer moved from `gemini -p` to `agy -p`. Antigravity as a *worker* (its own `/review-loop` command) isn't set up yet.
+## 🧪 Testing
 
-### Known limits
+```bash
+./test/check.sh
+```
 
-- The diff is passed as an argument. macOS caps arguments at about 1 MB, so a huge diff fails with "argument list too long". Switch to stdin if that happens.
-- `git add -N .` marks untracked files as intent-to-add in the index. It's harmless and respects `.gitignore`. Undo it with `git reset <file>` if needed.
-- Each round uses quota from both subscriptions.
+This runs `ai-review` against a throwaway repo with a stand-in reviewer. It covers diff collection (including new files), passing the task and notes, rejecting bad input, the round cap, and the counter reset.
+
+## ⚠️ Known limits
+
+- The diff is passed as a command-line argument. macOS caps that at about 1 MB, so a very large diff fails with *argument list too long*. Switch to stdin if you hit that.
+- `git add -N .` leaves new files marked intent-to-add. It's harmless and respects `.gitignore`. Undo with `git reset <file>`.
+- Every round uses quota from both subscriptions.
+
+## 📜 History
+
+- **2026-11-26:** Gemini CLI stopped accepting Google AI Pro/Ultra sign-ins (consumer tiers were retired on 2026-06-18; users are sent to Antigravity). The reviewer moved from `gemini -p` to `agy -p`. A `/review-loop` command with Antigravity as the *worker* isn't set up yet.
+
+## 📄 License
+
+[MIT](LICENSE) © 2026 Abhilash Reddy
