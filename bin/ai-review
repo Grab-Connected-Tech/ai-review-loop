@@ -22,12 +22,16 @@ cd "$(git rev-parse --show-toplevel)"
 
 # Intent-to-add so brand-new untracked files appear in `git diff HEAD`.
 git add -N .
-diff=$(git diff HEAD)
-[ -z "$diff" ] && { echo "No changes to review."; exit 0; }
+gitdir="$(git rev-parse --git-dir)"
+# The diff goes to a file the reviewer reads with its own tools, not into the prompt: no argv size
+# limit, and the reviewer can page through a diff larger than one read. Inside .git, so never committed.
+difffile="$gitdir/ai-review.diff"
+git diff HEAD > "$difffile"
+[ -s "$difffile" ] || { echo "No changes to review."; exit 0; }
 
 # Hard round cap, enforced here, not by the worker model. The counter resets on LGTM, on hitting
 # the cap, or when it's over an hour old (an abandoned loop must not eat into the next one).
-counter="$(git rev-parse --git-dir)/ai-review-round"
+counter="$gitdir/ai-review-round"
 [ -n "$(find "$counter" -mmin +60 2>/dev/null)" ] && rm -f "$counter"
 round=$(( $(cat "$counter" 2>/dev/null || echo 0) + 1 ))
 if (( round > max )); then
@@ -37,8 +41,8 @@ if (( round > max )); then
 fi
 echo "$round" > "$counter"
 
-# ponytail: diff goes in argv; macOS caps args at ~1MB. Switch to stdin if you hit "argument list too long".
-prompt="You are a strict senior reviewer. The author was given the task below and produced the diff below. Check that:
+prompt="You are a strict senior reviewer. The author was given the task below and produced a diff.
+Read the whole diff from $difffile ($(wc -l < "$difffile" | tr -d ' ') lines; if it is long, read it in parts until you have seen all of it). Check that:
 1. The diff fully accomplishes the task: flag any requirement that is missing, partial, or misunderstood.
 2. It has no bugs, missed edge cases, regressions or anything QA would bounce.
 You may read other files in the repo for context. List concrete findings with file:line. If nothing is worth changing, reply with exactly: LGTM
@@ -47,10 +51,7 @@ TASK:
 $task
 
 Already discussed in earlier rounds (do not repeat unless still broken):
-${notes:-none}
-
-DIFF:
-$diff"
+${notes:-none}"
 
 out=$("${cmd[@]}" "$prompt")
 echo "[review round $round/$max]"

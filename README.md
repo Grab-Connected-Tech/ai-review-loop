@@ -116,7 +116,7 @@ Claude:  agrees → raises ValueError on empty list
 ```mermaid
 flowchart TD
     U([You]) -- "/review-loop task" --> W["🧑‍💻 Worker: Claude Code<br/>implements the task"]
-    W -- "ai-review agy 'task' 'notes'" --> S["⚙️ bin/ai-review<br/>• git diff (incl. new files)<br/>• builds prompt: task + notes + diff<br/>• enforces round cap"]
+    W -- "ai-review agy 'task' 'notes'" --> S["⚙️ bin/ai-review<br/>• git diff (incl. new files)<br/>• writes .git/ai-review.diff<br/>• builds prompt: task + notes<br/>• enforces round cap"]
     S -- "agy -p / claude -p" --> R["🔍 Reviewer (headless)<br/>reads diff + repo"]
     R -- "findings or LGTM" --> W
     W -- "fix what it agrees with,<br/>reject the rest with reasons" --> S
@@ -139,7 +139,8 @@ flowchart TD
 The reviewer receives this every round:
 
 ```
-You are a strict senior reviewer. The author was given the task below and produced the diff below. Check that:
+You are a strict senior reviewer. The author was given the task below and produced a diff.
+Read the whole diff from .git/ai-review.diff (N lines; if it is long, read it in parts until you have seen all of it). Check that:
 1. The diff fully accomplishes the task: flag any requirement that is missing, partial, or misunderstood.
 2. It has no bugs, missed edge cases, regressions or anything QA would bounce.
 You may read other files in the repo for context. List concrete findings with file:line.
@@ -147,8 +148,9 @@ If nothing is worth changing, reply with exactly: LGTM
 
 TASK:            <your task>
 Already discussed in earlier rounds:  <previous findings + decisions>
-DIFF:            <git diff HEAD>
 ```
+
+The diff is written to `.git/ai-review.diff` rather than placed in the prompt, so its size has no limit and the reviewer reads it with its own file tools. It lives inside `.git`, so it's never committed.
 
 To change what reviewers focus on (security, performance, house style), edit this prompt in [`bin/ai-review`](bin/ai-review).
 
@@ -181,7 +183,7 @@ This runs `ai-review` against a throwaway repo with a stand-in reviewer. It cove
 
 ## ⚠️ Known limits
 
-- The diff is passed as a command-line argument. macOS caps that at about 1 MB, so a very large diff fails with *argument list too long*. Switch to stdin if you hit that.
+- A very large diff (tens of thousands of lines) may exceed what the reviewer model can hold in context at once, so its review of that task gets shallower. Split huge tasks.
 - `git add -N .` leaves new files marked intent-to-add. It's harmless and respects `.gitignore`. Undo with `git reset <file>`.
 - Every round uses quota from both subscriptions.
 
