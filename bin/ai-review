@@ -1,12 +1,14 @@
 #!/bin/bash
-# usage: ai-review <gemini|claude> ["notes from previous rounds"]
+# usage: ai-review <gemini|claude> "<original task>" ["notes from previous rounds"]
 # env:   AI_REVIEWER (default gemini), AI_REVIEW_MAX_ROUNDS (default 5)
 set -euo pipefail
 
 reviewer="${1:-${AI_REVIEWER:-gemini}}"
-notes="${2:-}"
+task="${2:-}"
+notes="${3:-}"
 max="${AI_REVIEW_MAX_ROUNDS:-5}"
 
+[ -n "$task" ] || { echo "missing task: ai-review <reviewer> \"<original task>\" [notes]" >&2; exit 1; }
 [[ "$max" =~ ^[1-9][0-9]*$ ]] || { echo "AI_REVIEW_MAX_ROUNDS must be a positive integer, got: $max" >&2; exit 1; }
 case "$reviewer" in
   gemini) cmd=(gemini -p) ;;
@@ -32,7 +34,13 @@ fi
 echo "$round" > "$counter"
 
 # ponytail: diff goes in argv; macOS caps args at ~1MB. Switch to stdin if you hit "argument list too long".
-prompt="You are a strict senior reviewer. Review this diff for bugs, missed edge cases, regressions and anything QA would bounce. You may read other files in the repo for context. List concrete findings with file:line. If nothing is worth changing, reply with exactly: LGTM
+prompt="You are a strict senior reviewer. The author was given the task below and produced the diff below. Check that:
+1. The diff fully accomplishes the task: flag any requirement that is missing, partial, or misunderstood.
+2. It has no bugs, missed edge cases, regressions or anything QA would bounce.
+You may read other files in the repo for context. List concrete findings with file:line. If nothing is worth changing, reply with exactly: LGTM
+
+TASK:
+$task
 
 Already discussed in earlier rounds (do not repeat unless still broken):
 ${notes:-none}

@@ -19,11 +19,11 @@ When the worker first runs `ai-review`, allow that command permanently so the lo
 ```
  you ── /review-loop <task> ──▶ WORKER CLI (Claude Code or Gemini CLI)
                                    │  1. implements the task
-                                   │  2. runs shell: ai-review <reviewer> "<notes>"
+                                   │  2. runs shell: ai-review <reviewer> "<task>" "<notes>"
                                    ▼
                               bin/ai-review
                                    │  git add -N . ; git diff HEAD
-                                   │  builds review prompt (diff + prior-round notes)
+                                   │  builds review prompt (task + diff + prior-round notes)
                                    ▼
                               REVIEWER CLI (gemini -p / claude -p), headless
                                    │  findings with file:line, or "LGTM"
@@ -46,6 +46,7 @@ When the worker first runs `ai-review`, allow that command permanently so the lo
 
 - **CLIs, not MCP and not desktop apps.** Every vendor ships a headless CLI that uses the subscription login and can read the repo. A shell script is enough. MCP would only be worth adding to reach desktop chat apps, which can't see the repo anyway.
 - **The worker decides.** The reviewer only reports findings. The worker that has the full context accepts or rejects each one and gives reasons. This matches the manual flow ("if it agrees with the findings").
+- **The reviewer sees the original task**, so it checks for missing or misunderstood requirements, not just bugs in the lines that changed.
 - **Notes between rounds.** Earlier findings and decisions go back to the reviewer, so a rejected point isn't raised again every round.
 - **The round cap is enforced by the script, not the model.** `ai-review` keeps a counter in `.git/ai-review-round`. Past `AI_REVIEW_MAX_ROUNDS` (default 5), it refuses to call the reviewer and replies `STOP`, so a worker that ignores its instructions still can't spend quota forever. The counter resets on `LGTM`, at the cap, or after 60 minutes idle.
 - **Diff is `git diff HEAD` plus intent-to-add**, so new untracked files are reviewed too. Commit before starting so the diff contains only this task.
