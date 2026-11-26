@@ -70,6 +70,24 @@ Commit or stash first, so the diff contains only this task. Then, in Claude Code
 
 The first time Claude runs `ai-review`, choose **always allow** so later rounds don't stop to ask for permission.
 
+### 4. Watch the reviewer live (optional)
+
+In a terminal at the project root:
+
+```bash
+tail -f .git/ai-review.log
+```
+
+You'll see each file the reviewer opens and its review as it's written:
+
+```
+===== round 1/5 · agy · 20:58:39 =====
+→ read_file {"Path":".../.git/ai-review.diff"}
+→ read_file {"Path":".../m.py"}
+Findings:
+1. m.py:2: Unhandled empty list (ZeroDivisionError) ...
+```
+
 ## 🎛️ Options
 
 Put options before the task, in any order:
@@ -88,8 +106,10 @@ Put options before the task, in any order:
 **Defaults for a whole project or machine** go in Claude Code settings (`.claude/settings.local.json` for one project, `~/.claude/settings.json` for everything). Per-task options override these.
 
 ```json
-{ "env": { "AI_REVIEWER": "claude", "AI_REVIEW_MAX_ROUNDS": "3" } }
+{ "env": { "AI_REVIEWER": "claude", "AI_REVIEW_MAX_ROUNDS": "3", "AI_REVIEW_TIMEOUT": "20m" } }
 ```
+
+`AI_REVIEW_TIMEOUT` (default `10m`) is how long `agy` may take per round. Raise it for big changes. If a round times out, the loop ends and reports that round as unreviewed rather than continuing without a review.
 
 ## 🎬 What a run looks like
 
@@ -158,7 +178,8 @@ To change what reviewers focus on (security, performance, house style), edit thi
 
 - **CLIs, not MCP or desktop apps.** Every vendor ships a headless CLI that signs in with your subscription and can read the repo, so a shell script is enough. MCP would only help reach desktop chat apps, which can't see your code anyway.
 - **The cap is enforced by the script, not the model.** The round counter lives in `.git/ai-review-round` and resets on `LGTM`, at the cap, or after 60 minutes idle.
-- **The reviewer is time-boxed.** `agy` runs with `--print-timeout 10m`, so a stuck reviewer can't hang the loop.
+- **The reviewer is time-boxed.** `agy` runs with `--print-timeout` (`AI_REVIEW_TIMEOUT`, default 10m), so a stuck reviewer can't hang the loop. An empty or failed review is reported as such, never passed off as a clean one.
+- **Live progress without noise.** `agy` streams events (`--output-format stream-json`). `ai-review` turns them into readable lines in `.git/ai-review.log` and hands the worker only the final review. With `claude` as the reviewer, the log fills in at the end of the round instead of live.
 - **Always runs from the repo root.** Wherever the worker calls it from, `ai-review` switches to the git root first, so the reviewer sees the whole project and no new file is missed.
 - **New files are reviewed too.** `git add -N .` marks untracked files as intent-to-add so they appear in `git diff HEAD`.
 

@@ -1,18 +1,19 @@
 #!/bin/bash
 # usage: ai-review <agy|claude> "<original task>" ["notes from previous rounds"]
-# env:   AI_REVIEWER (default agy), AI_REVIEW_MAX_ROUNDS (default 5)
+# env:   AI_REVIEWER (default agy), AI_REVIEW_MAX_ROUNDS (default 5), AI_REVIEW_TIMEOUT (agy only, default 10m)
+# Watch a review live: tail -f .git/ai-review.log
 set -euo pipefail
 
 reviewer="${1:-${AI_REVIEWER:-agy}}"
 task="${2:-}"
 notes="${3:-}"
 max="${AI_REVIEW_MAX_ROUNDS:-5}"
+timeout="${AI_REVIEW_TIMEOUT:-10m}"
 
 [ -n "$task" ] || { echo "missing task: ai-review <reviewer> \"<original task>\" [notes]" >&2; exit 1; }
 [[ "$max" =~ ^[1-9][0-9]*$ ]] || { echo "AI_REVIEW_MAX_ROUNDS must be a positive integer, got: $max" >&2; exit 1; }
 case "$reviewer" in
-  agy)    cmd=(agy --print-timeout 10m -p) ;;
-  claude) cmd=(claude -p) ;;
+  agy|claude) ;;
   *) echo "unknown reviewer: $reviewer" >&2; exit 1 ;;
 esac
 
@@ -53,8 +54,32 @@ $task
 Already discussed in earlier rounds (do not repeat unless still broken):
 ${notes:-none}"
 
-out=$("${cmd[@]}" "$prompt")
+log="$gitdir/ai-review.log"
+events="$gitdir/ai-review.events.jsonl"
+(( round == 1 )) && : > "$log"
+printf '\n===== round %s/%s · %s · %s =====\n' "$round" "$max" "$reviewer" "$(date '+%H:%M:%S')" >> "$log"
+
+# Writes live progress to $log and prints only the final review on stdout.
+run_reviewer() {
+  case "$reviewer" in
+    agy)
+      agy --print-timeout "$timeout" --output-format stream-json -p "$prompt" | tee "$events" |
+        jq --unbuffered -rj '.step_update // empty
+          | if .step_type == "tool" and .state == "ACTIVE" then "\n→ \(.tool_name) \(.tool_info.parameters | tostring | .[0:200])\n"
+            elif .text_delta then .text_delta
+            else empty end' >> "$log"
+      jq -r 'select(.event == "result") | .result.response // empty' "$events" ;;
+    # ponytail: claude's text mode prints only at the end, so its log fills in one go. Use its stream-json for live progress if needed.
+    claude) claude -p "$prompt" | tee -a "$log" ;;
+  esac
+}
+
 echo "[review round $round/$max]"
+if ! out=$(run_reviewer) || [ -z "$(echo "$out" | tr -d '[:space:]')" ]; then
+  echo "Reviewer returned no review (timed out after $timeout or failed). Log: $log"
+  echo "Retry with a longer AI_REVIEW_TIMEOUT, or end the loop and report this round as unreviewed."
+  exit 0
+fi
 echo "$out"
 [ "$(echo "$out" | tr -d '[:space:]')" = "LGTM" ] && rm -f "$counter"
 exit 0

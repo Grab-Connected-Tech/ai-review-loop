@@ -5,8 +5,14 @@ script="$(cd "$(dirname "$0")/.." && pwd)/bin/ai-review"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 
 mkdir "$tmp/stub" "$tmp/repo"
-# Stub echoes the prompt it was given, or $STUB_OUT if set.
-printf '#!/bin/bash\necho "${STUB_OUT:-${@: -1}}"\n' > "$tmp/stub/agy"; chmod +x "$tmp/stub/agy"
+# Stub speaks agy's stream-json: streams and returns the prompt it was given, or $STUB_OUT if set.
+cat > "$tmp/stub/agy" <<'EOF'
+#!/bin/bash
+r="${STUB_OUT-${@: -1}}"
+jq -cn --arg r "$r" '{event:"step_update",step_update:{step_type:"agent_response",state:"ACTIVE",text_delta:$r}},
+                     {event:"result",result:{response:$r}}'
+EOF
+chmod +x "$tmp/stub/agy"
 export PATH="$tmp/stub:$PATH"
 fail() { echo "FAIL: $1"; exit 1; }
 
@@ -20,6 +26,7 @@ mkdir sub && echo hello > new_file.txt
 out=$(cd sub && "$script" agy "add a greeting file" "round 1 notes")
 grep -q "new_file.txt" .git/ai-review.diff || fail "untracked file missing from diff"
 grep -q ".git/ai-review.diff" <<<"$out" || fail "prompt doesn't point at the diff file"
+grep -q "add a greeting file" .git/ai-review.log || fail "live log not written"
 grep -q "round 1 notes" <<<"$out" || fail "notes not passed"
 grep -q "add a greeting file" <<<"$out" || fail "task not passed"
 "$script" agy >/dev/null 2>&1 && fail "missing task accepted"
@@ -37,5 +44,7 @@ grep -q "round 1/3" <<<"$("$script" agy t)" || fail "counter not reset after cap
 # LGTM resets the counter.
 STUB_OUT="LGTM" "$script" agy t >/dev/null
 grep -q "round 1/3" <<<"$("$script" agy t)" || fail "counter not reset after LGTM"
+
+grep -q "returned no review" <<<"$(STUB_OUT="" "$script" agy t)" || fail "empty review not reported"
 
 echo "OK"
