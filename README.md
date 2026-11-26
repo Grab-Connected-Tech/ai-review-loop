@@ -1,14 +1,13 @@
 # ai-review-loop
 
-Automates the "one AI writes, another AI reviews, repeat" loop between Claude Code and Gemini CLI, using the subscriptions you already have (no API keys).
+Automates the "one AI writes, another AI reviews, repeat" loop between Claude Code and Google Antigravity CLI (`agy`), using the subscriptions you already have (no API keys).
 
 ## Setup
 
-1. Install and log in to both CLIs with your subscription accounts (`claude`, `gemini`).
+1. Install and log in to both CLIs with your subscription accounts (`claude`, `agy`). Run `agy` once interactively to sign in; headless runs reuse that login.
 2. `./install.sh`
 3. In any git repo, commit or stash first, then:
-   - Claude Code: `/review-loop <task>` (Gemini reviews)
-   - Gemini CLI: `/review-loop <task>` (Claude reviews)
+   - Claude Code: `/review-loop <task>` (Antigravity reviews)
    - Per-task overrides, in any order before the task: `/review-loop reviewer=claude rounds=8 <task>`
      (`reviewer` defaults to the other CLI; `rounds` defaults to 5)
    - Override for a whole session: start the CLI with `AI_REVIEWER=<name>` and/or `AI_REVIEW_MAX_ROUNDS=<n>`.
@@ -18,7 +17,7 @@ When the worker first runs `ai-review`, allow that command permanently so the lo
 ## Architecture
 
 ```
- you ── /review-loop <task> ──▶ WORKER CLI (Claude Code or Gemini CLI)
+ you ── /review-loop <task> ──▶ WORKER CLI (Claude Code)
                                    │  1. implements the task
                                    │  2. runs shell: ai-review <reviewer> "<task>" "<notes>"
                                    ▼
@@ -26,7 +25,7 @@ When the worker first runs `ai-review`, allow that command permanently so the lo
                                    │  git add -N . ; git diff HEAD
                                    │  builds review prompt (task + diff + prior-round notes)
                                    ▼
-                              REVIEWER CLI (gemini -p / claude -p), headless
+                              REVIEWER CLI (agy -p / claude -p), headless
                                    │  findings with file:line, or "LGTM"
                                    ▼
                               WORKER judges each finding: fix or reject (with reason)
@@ -38,8 +37,8 @@ When the worker first runs `ai-review`, allow that command permanently so the lo
 | File | Installed to | Role |
 |---|---|---|
 | `bin/ai-review` | `~/.local/bin/ai-review` | Provider-agnostic reviewer. Collects the diff, builds the prompt and dispatches to a reviewer CLI. The only place that knows about specific providers. |
-| `commands/claude/review-loop.md` | `~/.claude/commands/` | Loop instructions for Claude Code as worker. Default reviewer: gemini. |
-| `commands/gemini/review-loop.toml` | `~/.gemini/commands/` | Same loop for Gemini CLI as worker. Default reviewer: claude. |
+| `commands/claude/review-loop.md` | `~/.claude/commands/` | Loop instructions for Claude Code as worker. Default reviewer: agy. |
+| `commands/gemini/review-loop.toml` | `~/.gemini/commands/` | Same loop with Gemini CLI as the worker. Default reviewer: claude. Inactive: Gemini CLI no longer accepts consumer (AI Pro/Ultra) logins. Kept for when an Antigravity worker command is added. |
 | `install.sh` | | Symlinks the files above, so edits here go live immediately. |
 | `test/check.sh` | | Self-check using a stub reviewer (no quota used). |
 
@@ -56,6 +55,10 @@ When the worker first runs `ai-review`, allow that command permanently so the lo
 
 1. Add a line to the `case` in `bin/ai-review`: `codex) cmd=(codex exec) ;;`
 2. Optionally add a worker command for that CLI (Codex: `~/.codex/prompts/review-loop.md`, the same text as the Claude one) and a matching `ln` line in `install.sh`.
+
+### History
+
+- **2026-11-26:** Gemini CLI stopped accepting Google AI Pro/Ultra sign-ins (consumer tiers were retired on 2026-06-18, and users are sent to Antigravity). The reviewer moved from `gemini -p` to `agy -p`. Antigravity as a *worker* (its own `/review-loop` command) isn't set up yet.
 
 ### Known limits
 

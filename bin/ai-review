@@ -1,9 +1,9 @@
 #!/bin/bash
-# usage: ai-review <gemini|claude> "<original task>" ["notes from previous rounds"]
-# env:   AI_REVIEWER (default gemini), AI_REVIEW_MAX_ROUNDS (default 5)
+# usage: ai-review <agy|claude> "<original task>" ["notes from previous rounds"]
+# env:   AI_REVIEWER (default agy), AI_REVIEW_MAX_ROUNDS (default 5)
 set -euo pipefail
 
-reviewer="${1:-${AI_REVIEWER:-gemini}}"
+reviewer="${1:-${AI_REVIEWER:-agy}}"
 task="${2:-}"
 notes="${3:-}"
 max="${AI_REVIEW_MAX_ROUNDS:-5}"
@@ -11,7 +11,7 @@ max="${AI_REVIEW_MAX_ROUNDS:-5}"
 [ -n "$task" ] || { echo "missing task: ai-review <reviewer> \"<original task>\" [notes]" >&2; exit 1; }
 [[ "$max" =~ ^[1-9][0-9]*$ ]] || { echo "AI_REVIEW_MAX_ROUNDS must be a positive integer, got: $max" >&2; exit 1; }
 case "$reviewer" in
-  gemini) cmd=(gemini -p) ;;
+  agy)    cmd=(agy -p) ;;
   claude) cmd=(claude -p) ;;
   *) echo "unknown reviewer: $reviewer" >&2; exit 1 ;;
 esac
