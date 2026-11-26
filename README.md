@@ -53,7 +53,7 @@ Claude does the task ─▶ copy diff ─▶ paste to Gemini ─▶ copy review 
 ### 2. Install ai-review-loop
 
 ```bash
-git clone <this-repo> ~/Projects/ai-review-loop
+git clone https://github.com/Grab-Connected-Tech/ai-review-loop.git ~/Projects/ai-review-loop
 cd ~/Projects/ai-review-loop
 ./install.sh
 ```
