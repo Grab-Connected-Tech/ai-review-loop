@@ -2,15 +2,16 @@
 # usage: ai-review start                      before changing anything: records where the task begins
 #        ai-review <agy|claude|pi> "<original task>" ["notes from previous rounds"]
 # env:   AI_REVIEWER (default agy), AI_REVIEW_MODEL (reviewer's --model, default: its own default),
-#        AI_REVIEW_MAX_ROUNDS (default 5), AI_REVIEW_TIMEOUT (agy only, default 10m)
+#        AI_REVIEW_MAX_ROUNDS (default 5)
 # Watch a review live: tail -f .git/ai-review.log
 set -euo pipefail
+# Last line of every run, so a worker running this in the background knows when the output is complete.
+trap 'echo "[ai-review finished]"' EXIT
 
 reviewer="${1:-${AI_REVIEWER:-agy}}"
 task="${2:-}"
 notes="${3:-}"
 max="${AI_REVIEW_MAX_ROUNDS:-5}"
-timeout="${AI_REVIEW_TIMEOUT:-10m}"
 model=()
 [ -n "${AI_REVIEW_MODEL:-}" ] && model=(--model "$AI_REVIEW_MODEL")
 
@@ -103,7 +104,7 @@ printf '\n===== round %s/%s · %s%s · %s =====\n' "$round" "$max" "$reviewer" "
 run_reviewer() {
   case "$reviewer" in
     agy)
-      agy --print-timeout "$timeout" ${model[@]+"${model[@]}"} --output-format stream-json -p "$prompt" | tee "$events" |
+      agy ${model[@]+"${model[@]}"} --output-format stream-json -p "$prompt" | tee "$events" |
         jq --unbuffered -rj '.step_update // empty
           | if .step_type == "tool" and .state == "ACTIVE" then "\n→ \(.tool_name) \(.tool_info.parameters | tostring | .[0:200])\n"
             elif .text_delta then .text_delta
@@ -124,8 +125,8 @@ run_reviewer() {
 
 echo "[review round $round/$max]"
 if ! out=$(run_reviewer) || [ -z "$(echo "$out" | tr -d '[:space:]')" ]; then
-  echo "Reviewer returned no review (timed out after $timeout or failed). Log: $log"
-  echo "Retry with a longer AI_REVIEW_TIMEOUT, or end the loop and report this round as unreviewed."
+  echo "Reviewer returned no review (it failed or was stopped). Log: $log"
+  echo "End the loop and report this round as unreviewed."
   exit 0
 fi
 echo "$out"

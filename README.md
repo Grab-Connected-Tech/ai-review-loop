@@ -110,7 +110,7 @@ Put options before the task, in any order:
 **Defaults for a whole project or machine** go in Claude Code settings (`.claude/settings.local.json` for one project, `~/.claude/settings.json` for everything). Per-task options override these.
 
 ```json
-{ "env": { "AI_REVIEWER": "claude", "AI_REVIEW_MODEL": "opus", "AI_REVIEW_MAX_ROUNDS": "3", "AI_REVIEW_TIMEOUT": "20m" } }
+{ "env": { "AI_REVIEWER": "claude", "AI_REVIEW_MODEL": "opus", "AI_REVIEW_MAX_ROUNDS": "3" } }
 ```
 
 ### pi as worker and reviewer
@@ -123,7 +123,7 @@ pi can do both sides. Run `pi` (pick the worker model with `pi --model ...` or C
 
 The reviewer runs as a separate, session-less `pi -p` with read-only tools (`read`, `grep`, `find`, `ls`), so it can't edit the code. Pick a reviewer model from a different vendor than the worker's to get a real second opinion. To make pi the default reviewer, set `AI_REVIEWER=pi` in your shell.
 
-`AI_REVIEW_TIMEOUT` (default `10m`) is how long `agy` may take per round. Raise it for big changes. If a round times out, the loop ends and reports that round as unreviewed rather than continuing without a review.
+Reviews have no time limit. The worker runs each review in the background and, about every 2 minutes, tells you in one line what the reviewer is doing, read from `.git/ai-review.log`. If a review fails or is stopped, the loop ends and reports that round as unreviewed rather than continuing without a review.
 
 ## 🎬 What a run looks like
 
@@ -200,7 +200,7 @@ To change what reviewers focus on (security, performance, house style), edit thi
 - **CLIs, not MCP or desktop apps.** Every vendor ships a headless CLI that signs in with your subscription and can read the repo, so a shell script is enough. MCP would only help reach desktop chat apps, which can't see your code anyway.
 - **The worker commits; the script enforces it.** `ai-review` refuses to review uncommitted changes and tells the worker to commit with a message that says what changed and why. The worker, not the script, writes the messages, because it knows what it did.
 - **The cap is enforced by the script, not the model.** `ai-review start` writes the base commit to `.git/ai-review-state`, and each round appends the commit it reviewed. The round number comes from that file, not a timer, so a long fix between rounds never resets it. Only the next `ai-review start` does. It lives inside `.git`, so it's never committed.
-- **The reviewer is time-boxed.** `agy` runs with `--print-timeout` (`AI_REVIEW_TIMEOUT`, default 10m), so a stuck reviewer can't hang the loop. An empty or failed review is reported as such, never passed off as a clean one.
+- **No time limit; progress updates instead.** A big review can legitimately take a long time, so it's never cut off. The worker starts `ai-review` in the background with its output in `.git/ai-review.out`, checks `.git/ai-review.log` about every 2 minutes and tells you what the reviewer is doing. `ai-review` always ends its output with `[ai-review finished]`, so the worker knows when the review is complete. An empty or failed review is reported as such, never passed off as a clean one.
 - **Live progress without noise.** `agy` streams events (`--output-format stream-json`). `ai-review` turns them into readable lines in `.git/ai-review.log` and hands the worker only the final review. `pi` streams the same way (`--mode json`). With `claude` as the reviewer, the log fills in at the end of the round instead of live.
 - **Always runs from the repo root.** Wherever the worker calls it from, `ai-review` switches to the git root first, so the reviewer sees the whole project and no new file is missed.
 

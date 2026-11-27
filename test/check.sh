@@ -35,7 +35,9 @@ echo dirty > pre.txt
 "$script" start >/dev/null && fail "start accepted a dirty tree"
 rm pre.txt
 "$script" start >/dev/null || fail "start on a clean tree"
-[ "$("$script" agy t)" = "No changes to review." ] || fail "nothing committed"
+out=$("$script" agy t)
+grep -q "^No changes to review.$" <<<"$out" || fail "nothing committed"
+[ "$(tail -1 <<<"$out")" = "[ai-review finished]" ] || fail "finished marker not last"
 
 # Called from a subfolder, a committed file at the repo root must still be reviewed.
 mkdir sub && echo hello > new_file.txt
@@ -49,6 +51,7 @@ grep -q "Add greeting file" <<<"$out" || fail "commit list not in prompt"
 grep -q "ai-review.delta.diff" <<<"$out" && fail "round 1 should have no delta file"
 grep -q "add a greeting file" .git/ai-review.log || fail "live log not written"
 grep -q "round 1 notes" <<<"$out" || fail "notes not passed"
+[ "$(tail -1 <<<"$out")" = "[ai-review finished]" ] || fail "finished marker missing after a review"
 grep -q "round 1/5" <<<"$out" || fail "default cap should be 5"
 "$script" agy >/dev/null 2>&1 && fail "missing task accepted"
 "$script" nope t >/dev/null 2>&1 && fail "unknown reviewer accepted"
