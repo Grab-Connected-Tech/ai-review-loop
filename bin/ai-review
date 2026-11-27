@@ -1,6 +1,7 @@
 #!/bin/bash
-# usage: ai-review <agy|claude> "<original task>" ["notes from previous rounds"]
-# env:   AI_REVIEWER (default agy), AI_REVIEW_MAX_ROUNDS (default 5), AI_REVIEW_TIMEOUT (agy only, default 10m)
+# usage: ai-review <agy|claude|pi> "<original task>" ["notes from previous rounds"]
+# env:   AI_REVIEWER (default agy), AI_REVIEW_MODEL (reviewer's --model, default: its own default),
+#        AI_REVIEW_MAX_ROUNDS (default 5), AI_REVIEW_TIMEOUT (agy only, default 10m)
 # Watch a review live: tail -f .git/ai-review.log
 set -euo pipefail
 
@@ -9,11 +10,13 @@ task="${2:-}"
 notes="${3:-}"
 max="${AI_REVIEW_MAX_ROUNDS:-5}"
 timeout="${AI_REVIEW_TIMEOUT:-10m}"
+model=()
+[ -n "${AI_REVIEW_MODEL:-}" ] && model=(--model "$AI_REVIEW_MODEL")
 
 [ -n "$task" ] || { echo "missing task: ai-review <reviewer> \"<original task>\" [notes]" >&2; exit 1; }
 [[ "$max" =~ ^[1-9][0-9]*$ ]] || { echo "AI_REVIEW_MAX_ROUNDS must be a positive integer, got: $max" >&2; exit 1; }
 case "$reviewer" in
-  agy|claude) ;;
+  agy|claude|pi) ;;
   *) echo "unknown reviewer: $reviewer" >&2; exit 1 ;;
 esac
 
@@ -57,20 +60,29 @@ ${notes:-none}"
 log="$gitdir/ai-review.log"
 events="$gitdir/ai-review.events.jsonl"
 (( round == 1 )) && : > "$log"
-printf '\n===== round %s/%s · %s · %s =====\n' "$round" "$max" "$reviewer" "$(date '+%H:%M:%S')" >> "$log"
+printf '\n===== round %s/%s · %s%s · %s =====\n' "$round" "$max" "$reviewer" "${AI_REVIEW_MODEL:+ ($AI_REVIEW_MODEL)}" "$(date '+%H:%M:%S')" >> "$log"
 
+# ${model[@]+...}: bash 3.2 (macOS) treats an empty array as unset under `set -u`.
 # Writes live progress to $log and prints only the final review on stdout.
 run_reviewer() {
   case "$reviewer" in
     agy)
-      agy --print-timeout "$timeout" --output-format stream-json -p "$prompt" | tee "$events" |
+      agy --print-timeout "$timeout" ${model[@]+"${model[@]}"} --output-format stream-json -p "$prompt" | tee "$events" |
         jq --unbuffered -rj '.step_update // empty
           | if .step_type == "tool" and .state == "ACTIVE" then "\n→ \(.tool_name) \(.tool_info.parameters | tostring | .[0:200])\n"
             elif .text_delta then .text_delta
             else empty end' >> "$log"
       jq -r 'select(.event == "result") | .result.response // empty' "$events" ;;
     # ponytail: claude's text mode prints only at the end, so its log fills in one go. Use its stream-json for live progress if needed.
-    claude) claude -p "$prompt" | tee -a "$log" ;;
+    claude) claude -p ${model[@]+"${model[@]}"} "$prompt" | tee -a "$log" ;;
+    # Read-only tools: the reviewer must never edit the worker's code.
+    pi)
+      pi -p --mode json --no-session --tools read,grep,find,ls ${model[@]+"${model[@]}"} -- "$prompt" | tee "$events" |
+        jq --unbuffered -rj 'if .type == "tool_execution_start" then "\n→ \(.toolName) \(.args | tostring | .[0:200])\n"
+          elif .type == "message_update" and .assistantMessageEvent.type == "text_delta" then .assistantMessageEvent.delta
+          else empty end' >> "$log"
+      jq -rs '[.[] | select(.type == "message_end" and .message.role == "assistant")] | last
+        | .message.content // [] | map(select(.type == "text") | .text) | join("")' "$events" ;;
   esac
 }
 

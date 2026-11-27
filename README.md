@@ -47,6 +47,7 @@ Claude does the task ─▶ copy diff ─▶ paste to Gemini ─▶ copy review 
 |---|---|---|
 | **Claude Code** | `curl -fsSL https://claude.ai/install.sh \| bash` | run `claude` once |
 | **Antigravity CLI** | see [antigravity.google](https://antigravity.google) | run `agy` once |
+| **pi** (optional) | see [pi.dev](https://pi.dev) | run `pi`, then `/login` |
 
 > The Claude Code **VS Code extension** can run the loop as the worker on its own. The standalone `claude` CLI is only needed if Claude should be a *reviewer*.
 
@@ -58,11 +59,11 @@ cd ~/Projects/ai-review-loop
 ./install.sh
 ```
 
-The installer *symlinks* files into `~/.local/bin` and `~/.claude/commands`, so any edit in this repo takes effect immediately. Make sure `~/.local/bin` is on your `PATH`.
+The installer *symlinks* files into `~/.local/bin`, `~/.claude/commands` and `~/.pi/agent/prompts`, so any edit in this repo takes effect immediately. Make sure `~/.local/bin` is on your `PATH`.
 
 ### 3. Use it
 
-Commit or stash first, so the diff contains only this task. Then, in Claude Code (terminal or VS Code):
+Commit or stash first, so the diff contains only this task. Then, in Claude Code (terminal or VS Code) or pi:
 
 ```
 /review-loop add retry with exponential backoff to the payment webhook handler
@@ -96,18 +97,30 @@ Put options before the task, in any order:
 /review-loop rounds=3 fix the date parsing bug
 /review-loop reviewer=claude fix the date parsing bug
 /review-loop reviewer=claude rounds=8 refactor the invoice exporter
+/review-loop reviewer=pi model=openai/gpt-5.1 fix the date parsing bug
 ```
 
 | Option | Default | What it does |
 |---|---|---|
-| `reviewer=NAME` | `agy` | Which CLI reviews: `agy` or `claude` |
+| `reviewer=NAME` | `agy` | Which CLI reviews: `agy`, `claude` or `pi` |
+| `model=NAME` | the CLI's own default | Reviewer model, passed as `--model` (e.g. `sonnet`, `openai/gpt-5.1`, `sonnet:high` for pi) |
 | `rounds=N` | `5` | Maximum review rounds before the loop stops |
 
 **Defaults for a whole project or machine** go in Claude Code settings (`.claude/settings.local.json` for one project, `~/.claude/settings.json` for everything). Per-task options override these.
 
 ```json
-{ "env": { "AI_REVIEWER": "claude", "AI_REVIEW_MAX_ROUNDS": "3", "AI_REVIEW_TIMEOUT": "20m" } }
+{ "env": { "AI_REVIEWER": "claude", "AI_REVIEW_MODEL": "opus", "AI_REVIEW_MAX_ROUNDS": "3", "AI_REVIEW_TIMEOUT": "20m" } }
 ```
+
+### pi as worker and reviewer
+
+pi can do both sides. Run `pi` (pick the worker model with `pi --model ...` or Ctrl+P), then:
+
+```
+/review-loop reviewer=pi model=openai/gpt-5.1 add retry to the webhook handler
+```
+
+The reviewer runs as a separate, session-less `pi -p` with read-only tools (`read`, `grep`, `find`, `ls`), so it can't edit the code. Pick a reviewer model from a different vendor than the worker's to get a real second opinion. To make pi the default reviewer, set `AI_REVIEWER=pi` in your shell.
 
 `AI_REVIEW_TIMEOUT` (default `10m`) is how long `agy` may take per round. Raise it for big changes. If a round times out, the loop ends and reports that round as unreviewed rather than continuing without a review.
 
@@ -149,7 +162,7 @@ flowchart TD
 | File | Installed to | Role |
 |---|---|---|
 | [`bin/ai-review`](bin/ai-review) | `~/.local/bin/ai-review` | Reviewer gateway: collects the diff, builds the prompt, enforces the round cap and calls the reviewer CLI. **The only file that knows about specific providers.** |
-| [`commands/claude/review-loop.md`](commands/claude/review-loop.md) | `~/.claude/commands/` | `/review-loop` for Claude Code as worker |
+| [`commands/claude/review-loop.md`](commands/claude/review-loop.md) | `~/.claude/commands/`, `~/.pi/agent/prompts/` | `/review-loop` for Claude Code or pi as worker |
 | [`commands/gemini/review-loop.toml`](commands/gemini/review-loop.toml) | `~/.gemini/commands/` | Same loop for Gemini CLI as worker. *Inactive*: Gemini CLI no longer accepts AI Pro/Ultra logins (see [History](#-history)). |
 | [`install.sh`](install.sh) | | Symlinks everything into place |
 | [`test/check.sh`](test/check.sh) | | Self-check with a stand-in reviewer (uses no quota) |
@@ -179,7 +192,7 @@ To change what reviewers focus on (security, performance, house style), edit thi
 - **CLIs, not MCP or desktop apps.** Every vendor ships a headless CLI that signs in with your subscription and can read the repo, so a shell script is enough. MCP would only help reach desktop chat apps, which can't see your code anyway.
 - **The cap is enforced by the script, not the model.** The round counter lives in `.git/ai-review-round` and resets on `LGTM`, at the cap, or after 60 minutes idle.
 - **The reviewer is time-boxed.** `agy` runs with `--print-timeout` (`AI_REVIEW_TIMEOUT`, default 10m), so a stuck reviewer can't hang the loop. An empty or failed review is reported as such, never passed off as a clean one.
-- **Live progress without noise.** `agy` streams events (`--output-format stream-json`). `ai-review` turns them into readable lines in `.git/ai-review.log` and hands the worker only the final review. With `claude` as the reviewer, the log fills in at the end of the round instead of live.
+- **Live progress without noise.** `agy` streams events (`--output-format stream-json`). `ai-review` turns them into readable lines in `.git/ai-review.log` and hands the worker only the final review. `pi` streams the same way (`--mode json`). With `claude` as the reviewer, the log fills in at the end of the round instead of live.
 - **Always runs from the repo root.** Wherever the worker calls it from, `ai-review` switches to the git root first, so the reviewer sees the whole project and no new file is missed.
 - **New files are reviewed too.** `git add -N .` marks untracked files as intent-to-add so they appear in `git diff HEAD`.
 

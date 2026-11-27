@@ -12,7 +12,17 @@ r="${STUB_OUT-${@: -1}}"
 jq -cn --arg r "$r" '{event:"step_update",step_update:{step_type:"agent_response",state:"ACTIVE",text_delta:$r}},
                      {event:"result",result:{response:$r}}'
 EOF
-chmod +x "$tmp/stub/agy"
+# Stub speaks pi's --mode json and records its args, to check read-only tools and --model.
+cat > "$tmp/stub/pi" <<'EOF2'
+#!/bin/bash
+echo "$*" > "$STUB_ARGS"
+r="${STUB_OUT-${@: -1}}"
+jq -cn --arg r "$r" '{type:"tool_execution_start",toolName:"read",args:{path:"x"}},
+  {type:"message_update",assistantMessageEvent:{type:"text_delta",delta:$r}},
+  {type:"message_end",message:{role:"assistant",content:[{type:"text",text:$r}]}}'
+EOF2
+chmod +x "$tmp/stub/agy" "$tmp/stub/pi"
+export STUB_ARGS="$tmp/pi-args"
 export PATH="$tmp/stub:$PATH"
 fail() { echo "FAIL: $1"; exit 1; }
 
@@ -46,5 +56,15 @@ STUB_OUT="LGTM" "$script" agy t >/dev/null
 grep -q "round 1/3" <<<"$("$script" agy t)" || fail "counter not reset after LGTM"
 
 grep -q "returned no review" <<<"$(STUB_OUT="" "$script" agy t)" || fail "empty review not reported"
+
+# pi reviewer: final text returned, tools read-only, model passed through.
+unset AI_REVIEW_MAX_ROUNDS
+out=$(AI_REVIEW_MODEL=sonnet:high "$script" pi "pi task")
+grep -q "pi task" <<<"$out" || fail "pi review not returned"
+grep -q -- "--tools read,grep,find,ls" "$STUB_ARGS" || fail "pi reviewer not read-only"
+grep -q -- "--model sonnet:high" "$STUB_ARGS" || fail "model not passed to pi"
+grep -q "→ read" .git/ai-review.log || fail "pi tool calls not logged"
+"$script" pi t >/dev/null; grep -q -- "--model" "$STUB_ARGS" && fail "--model passed without AI_REVIEW_MODEL"
+STUB_OUT="LGTM" "$script" pi t >/dev/null
 
 echo "OK"
