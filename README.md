@@ -36,6 +36,7 @@ Claude does the task ─▶ copy diff ─▶ paste to Gemini ─▶ copy review 
 - **🧠 The worker decides.** The AI that did the work judges each finding: it fixes what it agrees with and explains what it rejects. The reviewer never edits code.
 - **🛑 A hard stop.** The round limit (default 5) is enforced by the script, not the model, so the loop can't run forever even if a model ignores its instructions.
 - **🗒️ Memory between rounds.** Earlier findings and decisions go back to the reviewer, so it doesn't repeat points that were already settled.
+- **🧾 A commit trail.** The worker commits each step with a message saying what changed and why. Good work from earlier rounds can't be lost, and `git log` shows exactly what each round changed. Round numbers never appear in your history.
 - **🔌 Easy to extend.** Adding a new AI CLI is one line.
 - **💳 Uses your subscriptions.** Each CLI signs in with its own subscription. No API keys, no per-token billing.
 
@@ -63,7 +64,7 @@ The installer *symlinks* files into `~/.local/bin`, `~/.claude/commands` and `~/
 
 ### 3. Use it
 
-Commit or stash first, so the diff contains only this task. Then, in Claude Code (terminal or VS Code) or pi:
+Start from a clean working tree: the loop refuses to start if there are uncommitted changes, so the review covers only this task. Then, in Claude Code (terminal or VS Code) or pi:
 
 ```
 /review-loop add retry with exponential backoff to the payment webhook handler
@@ -149,10 +150,11 @@ Claude:  agrees → raises ValueError on empty list
 ```mermaid
 flowchart TD
     U([You]) -- "/review-loop task" --> W["🧑‍💻 Worker: Claude Code<br/>implements the task"]
-    W -- "ai-review agy 'task' 'notes'" --> S["⚙️ bin/ai-review<br/>• git diff (incl. new files)<br/>• writes .git/ai-review.diff<br/>• builds prompt: task + notes<br/>• enforces round cap"]
+    W -. "ai-review start, before any change<br/>(records the base commit)" .-> S
+    W -- "commits, then<br/>ai-review agy 'task' 'notes'" --> S["⚙️ bin/ai-review<br/>• refuses uncommitted work<br/>• writes .git/ai-review.diff (base..HEAD)<br/>• and .git/ai-review.delta.diff (since last review)<br/>• builds prompt: commits + task + notes<br/>• enforces round cap"]
     S -- "agy -p / claude -p" --> R["🔍 Reviewer (headless)<br/>reads diff + repo"]
     R -- "findings or LGTM" --> W
-    W -- "fix what it agrees with,<br/>reject the rest with reasons" --> S
+    W -- "fix and commit what it agrees with,<br/>reject the rest with reasons" --> S
     S -- "STOP at round cap" --> W
     W -- "summary table" --> U
 ```
@@ -161,7 +163,7 @@ flowchart TD
 
 | File | Installed to | Role |
 |---|---|---|
-| [`bin/ai-review`](bin/ai-review) | `~/.local/bin/ai-review` | Reviewer gateway: collects the diff, builds the prompt, enforces the round cap and calls the reviewer CLI. **The only file that knows about specific providers.** |
+| [`bin/ai-review`](bin/ai-review) | `~/.local/bin/ai-review` | Reviewer gateway: collects the committed changes, builds the prompt, enforces the round cap and calls the reviewer CLI. **The only file that knows about specific providers.** |
 | [`commands/claude/review-loop.md`](commands/claude/review-loop.md) | `~/.claude/commands/`, `~/.pi/agent/prompts/` | `/review-loop` for Claude Code or pi as worker |
 | [`commands/gemini/review-loop.toml`](commands/gemini/review-loop.toml) | `~/.gemini/commands/` | Same loop for Gemini CLI as worker. *Inactive*: Gemini CLI no longer accepts AI Pro/Ultra logins (see [History](#-history)). |
 | [`install.sh`](install.sh) | | Symlinks everything into place |
@@ -172,9 +174,15 @@ flowchart TD
 The reviewer receives this every round:
 
 ```
-You are a strict senior reviewer. The author was given the task below and produced a diff.
-Read the whole diff from .git/ai-review.diff (N lines; if it is long, read it in parts until you have seen all of it). Check that:
-1. The diff fully accomplishes the task: flag any requirement that is missing, partial, or misunderstood.
+You are a strict senior reviewer. The author was given the task below and committed this work (oldest first):
+  a1b2c3d Keep the close button visible when the request panel scrolls
+  e4f5a6b Add horizontal scroll to the requests table when a panel is open
+
+Read the whole change from .git/ai-review.diff (N lines; if it is long, read it in parts until you have seen all of it).
+The commits made since your last review, with their messages and diffs, are in .git/ai-review.delta.diff (M lines).
+Read them too, and check that findings the author says were fixed really are.        ← round 2 onwards
+Check that:
+1. The change fully accomplishes the task: flag any requirement that is missing, partial, or misunderstood.
 2. It has no bugs, missed edge cases, regressions or anything QA would bounce.
 You may read other files in the repo for context. List concrete findings with file:line.
 If nothing is worth changing, reply with exactly: LGTM
@@ -183,18 +191,18 @@ TASK:            <your task>
 Already discussed in earlier rounds:  <previous findings + decisions>
 ```
 
-The diff is written to `.git/ai-review.diff` rather than placed in the prompt, so its size has no limit and the reviewer reads it with its own file tools. It lives inside `.git`, so it's never committed.
+`.git/ai-review.diff` is the whole task (`base..HEAD`); `.git/ai-review.delta.diff` is what changed since the last review. Both are written to files rather than placed in the prompt, so its size has no limit and the reviewer reads it with its own file tools. It lives inside `.git`, so it's never committed.
 
 To change what reviewers focus on (security, performance, house style), edit this prompt in [`bin/ai-review`](bin/ai-review).
 
 ### Design decisions
 
 - **CLIs, not MCP or desktop apps.** Every vendor ships a headless CLI that signs in with your subscription and can read the repo, so a shell script is enough. MCP would only help reach desktop chat apps, which can't see your code anyway.
-- **The cap is enforced by the script, not the model.** The round counter lives in `.git/ai-review-round` and resets on `LGTM`, at the cap, or after 60 minutes idle.
+- **The worker commits; the script enforces it.** `ai-review` refuses to review uncommitted changes and tells the worker to commit with a message that says what changed and why. The worker, not the script, writes the messages, because it knows what it did.
+- **The cap is enforced by the script, not the model.** `ai-review start` writes the base commit to `.git/ai-review-state`, and each round appends the commit it reviewed. The round number comes from that file, not a timer, so a long fix between rounds never resets it. Only the next `ai-review start` does. It lives inside `.git`, so it's never committed.
 - **The reviewer is time-boxed.** `agy` runs with `--print-timeout` (`AI_REVIEW_TIMEOUT`, default 10m), so a stuck reviewer can't hang the loop. An empty or failed review is reported as such, never passed off as a clean one.
 - **Live progress without noise.** `agy` streams events (`--output-format stream-json`). `ai-review` turns them into readable lines in `.git/ai-review.log` and hands the worker only the final review. `pi` streams the same way (`--mode json`). With `claude` as the reviewer, the log fills in at the end of the round instead of live.
 - **Always runs from the repo root.** Wherever the worker calls it from, `ai-review` switches to the git root first, so the reviewer sees the whole project and no new file is missed.
-- **New files are reviewed too.** `git add -N .` marks untracked files as intent-to-add so they appear in `git diff HEAD`.
 
 ## 🔌 Adding another AI
 
@@ -213,12 +221,11 @@ For example, OpenAI Codex:
 ./test/check.sh
 ```
 
-This runs `ai-review` against a throwaway repo with a stand-in reviewer. It covers diff collection (including new files), passing the task and notes, rejecting bad input, the round cap, and the counter reset.
+This runs `ai-review` against a throwaway repo with a stand-in reviewer. It covers refusing a dirty start and uncommitted work, the full and since-last-review diffs, passing the task and notes, rejecting bad input, the round cap, and the reset on `ai-review start`.
 
 ## ⚠️ Known limits
 
 - A very large diff (tens of thousands of lines) may exceed what the reviewer model can hold in context at once, so its review of that task gets shallower. Split huge tasks.
-- `git add -N .` leaves new files marked intent-to-add. It's harmless and respects `.gitignore`. Undo with `git reset <file>`.
 - Every round uses quota from both subscriptions.
 
 ## 📜 History

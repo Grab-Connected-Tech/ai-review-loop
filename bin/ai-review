@@ -1,5 +1,6 @@
 #!/bin/bash
-# usage: ai-review <agy|claude|pi> "<original task>" ["notes from previous rounds"]
+# usage: ai-review start                      before changing anything: records where the task begins
+#        ai-review <agy|claude|pi> "<original task>" ["notes from previous rounds"]
 # env:   AI_REVIEWER (default agy), AI_REVIEW_MODEL (reviewer's --model, default: its own default),
 #        AI_REVIEW_MAX_ROUNDS (default 5), AI_REVIEW_TIMEOUT (agy only, default 10m)
 # Watch a review live: tail -f .git/ai-review.log
@@ -13,6 +14,24 @@ timeout="${AI_REVIEW_TIMEOUT:-10m}"
 model=()
 [ -n "${AI_REVIEW_MODEL:-}" ] && model=(--model "$AI_REVIEW_MODEL")
 
+cd "$(git rev-parse --show-toplevel)"
+gitdir="$(git rev-parse --git-dir)"
+# Line 1: the commit the task started from. Each later line: the HEAD a review round looked at.
+# Lives inside .git, so the round bookkeeping never shows up in history.
+state="$gitdir/ai-review-state"
+dirty() { [ -n "$(git status --porcelain)" ]; }
+
+if [ "$reviewer" = start ]; then
+  if dirty; then
+    echo "Uncommitted changes already exist. Ask the user to commit or stash them first, so the review covers only this task:"
+    git status --short
+    exit 1
+  fi
+  git rev-parse HEAD > "$state"
+  echo "Review loop started from $(git rev-parse --short HEAD). Commit your work before each ai-review call."
+  exit 0
+fi
+
 [ -n "$task" ] || { echo "missing task: ai-review <reviewer> \"<original task>\" [notes]" >&2; exit 1; }
 [[ "$max" =~ ^[1-9][0-9]*$ ]] || { echo "AI_REVIEW_MAX_ROUNDS must be a positive integer, got: $max" >&2; exit 1; }
 case "$reviewer" in
@@ -20,34 +39,51 @@ case "$reviewer" in
   *) echo "unknown reviewer: $reviewer" >&2; exit 1 ;;
 esac
 
-# Work from the repo root: `git add -N .` only covers the current folder, and the reviewer
-# should see the whole project, not just the subfolder the worker happened to be in.
-cd "$(git rev-parse --show-toplevel)"
+base=$(head -1 "$state" 2>/dev/null || true)
+if [ -z "$base" ] || ! git merge-base --is-ancestor "$base" HEAD 2>/dev/null; then
+  echo "No review loop for this branch. Run \`ai-review start\` before changing anything, then commit your work and call ai-review again."
+  exit 1
+fi
+if dirty; then
+  echo "Uncommitted changes. Commit them with a message that says what changed and why (no round numbers), then call ai-review again:"
+  git status --short
+  exit 1
+fi
+head=$(git rev-parse HEAD)
+[ "$head" = "$base" ] && { echo "No changes to review."; exit 0; }
 
-# Intent-to-add so brand-new untracked files appear in `git diff HEAD`.
-git add -N .
-gitdir="$(git rev-parse --git-dir)"
-# The diff goes to a file the reviewer reads with its own tools, not into the prompt: no argv size
-# limit, and the reviewer can page through a diff larger than one read. Inside .git, so never committed.
-difffile="$gitdir/ai-review.diff"
-git diff HEAD > "$difffile"
-[ -s "$difffile" ] || { echo "No changes to review."; exit 0; }
-
-# Hard round cap, enforced here, not by the worker model. The counter resets on LGTM, on hitting
-# the cap, or when it's over an hour old (an abandoned loop must not eat into the next one).
-counter="$gitdir/ai-review-round"
-[ -n "$(find "$counter" -mmin +60 2>/dev/null)" ] && rm -f "$counter"
-round=$(( $(cat "$counter" 2>/dev/null || echo 0) + 1 ))
+# Hard round cap, enforced here, not by the worker model. Only `ai-review start` resets it.
+round=$(wc -l < "$state" | tr -d ' ')
 if (( round > max )); then
-  rm -f "$counter"
   echo "STOP: max review rounds ($max) reached. Do not call ai-review again. Summarize unresolved findings for the user."
   exit 0
 fi
-echo "$round" > "$counter"
+last=$(tail -1 "$state")
+if (( round > 1 )) && [ "$head" = "$last" ]; then
+  echo "No new commits since the last review. Commit your fixes first, or end the loop if you rejected every finding."
+  exit 1
+fi
+echo "$head" >> "$state"
 
-prompt="You are a strict senior reviewer. The author was given the task below and produced a diff.
-Read the whole diff from $difffile ($(wc -l < "$difffile" | tr -d ' ') lines; if it is long, read it in parts until you have seen all of it). Check that:
-1. The diff fully accomplishes the task: flag any requirement that is missing, partial, or misunderstood.
+# Diffs go to files the reviewer reads with its own tools, not into the prompt: no argv size
+# limit, and the reviewer can page through a diff larger than one read.
+difffile="$gitdir/ai-review.diff"
+deltafile="$gitdir/ai-review.delta.diff"
+git diff "$base" HEAD > "$difffile"
+lines() { wc -l < "$1" | tr -d ' '; }
+since_last=""
+if (( round > 1 )); then
+  git log --reverse -p --format='commit %h: %s%n%n%b' "$last..HEAD" > "$deltafile"
+  since_last="
+The commits made since your last review, with their messages and diffs, are in $deltafile ($(lines "$deltafile") lines). Read them too, and check that findings the author says were fixed really are."
+fi
+
+prompt="You are a strict senior reviewer. The author was given the task below and committed this work (oldest first):
+$(git log --reverse --format='  %h %s' "$base..HEAD")
+
+Read the whole change from $difffile ($(lines "$difffile") lines; if it is long, read it in parts until you have seen all of it).$since_last
+Check that:
+1. The change fully accomplishes the task: flag any requirement that is missing, partial, or misunderstood.
 2. It has no bugs, missed edge cases, regressions or anything QA would bounce.
 You may read other files in the repo for context. List concrete findings with file:line. If nothing is worth changing, reply with exactly: LGTM
 
@@ -93,5 +129,4 @@ if ! out=$(run_reviewer) || [ -z "$(echo "$out" | tr -d '[:space:]')" ]; then
   exit 0
 fi
 echo "$out"
-[ "$(echo "$out" | tr -d '[:space:]')" = "LGTM" ] && rm -f "$counter"
 exit 0
