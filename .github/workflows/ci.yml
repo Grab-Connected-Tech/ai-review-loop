@@ -7,11 +7,12 @@ on:
     branches: [main, add-ci-workflow]
   pull_request:
 
-permissions: contents: read
+permissions:
+  contents: read
 
 jobs:
   test:
-    name: Run test suite
+    name: Run test suite (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
