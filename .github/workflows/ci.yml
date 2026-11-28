@@ -2,9 +2,7 @@ name: CI
 
 on:
   push:
-    # add-ci-workflow is here so CI proves itself green before the README
-    # badge goes public; drop this entry in the PR that merges the branch.
-    branches: [main, add-ci-workflow]
+    branches: [main]
   pull_request:
 
 permissions:
