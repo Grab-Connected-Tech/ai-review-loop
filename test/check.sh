@@ -6,12 +6,19 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 
 mkdir "$tmp/stub" "$tmp/repo"
 # Stub speaks agy's stream-json: streams and returns the prompt it was given, or $STUB_OUT if set.
+# It starts with a non-JSON line, like an update notice, and exits 1 after its output if $STUB_FAIL is set.
 cat > "$tmp/stub/agy" <<'EOF'
 #!/bin/bash
 r="${STUB_OUT-${@: -1}}"
+echo "A new version of agy is available"
 jq -cn --arg r "$r" '{event:"step_update",step_update:{step_type:"agent_response",state:"ACTIVE",text_delta:$r}},
                      {event:"result",result:{response:$r}}'
+[ -z "${STUB_FAIL:-}" ]
 EOF
+cat > "$tmp/stub/claude" <<'EOF5'
+#!/bin/bash
+echo "$*" > "$STUB_ARGS"; echo "${@: -1}"
+EOF5
 # Stub speaks pi's --mode json and records its args, to check read-only tools and --model.
 cat > "$tmp/stub/pi" <<'EOF2'
 #!/bin/bash
@@ -37,7 +44,7 @@ jq -cn --arg r "${@: -1}" '{type:"step_start"},{type:"text",part:{text:"Reading 
   {type:"tool_use",part:{tool:"read",state:{input:{filePath:"x"}}}},
   {type:"step_start"},{type:"text",part:{text:$r}},{type:"step_finish"}'
 EOF4
-chmod +x "$tmp/stub/agy" "$tmp/stub/pi" "$tmp/stub/codex" "$tmp/stub/opencode"
+chmod +x "$tmp/stub/"*
 export STUB_ARGS="$tmp/pi-args"
 export PATH="$tmp/stub:$PATH"
 # Ignore the user's installed defaults; the config case below writes its own.
@@ -96,6 +103,12 @@ grep -q "round 1/3" <<<"$("$script" agy t)" || fail "start didn't reset the loop
 
 c --allow-empty -m "Empty reply case"
 grep -q "returned no review" <<<"$(STUB_OUT="" "$script" agy t)" || fail "empty review not reported"
+grep -q "returned no review" <<<"$(STUB_FAIL=1 "$script" agy t)" || fail "failed reviewer passed off as a review"
+grep -q "round 2/3" <<<"$("$script" agy t)" || fail "failed round blocked the retry or used up a round"
+# An amended commit leaves the last reviewed one off the branch: the delta falls back to the whole task.
+c --amend --allow-empty -m "Empty reply case, reworded"
+grep -q "round 3/3" <<<"$("$script" agy t)" || fail "amended commit broke the review"
+grep -q "Next task" .git/ai-review.delta.diff || fail "delta after amend lacks the task's commits"
 
 # pi reviewer: final text returned, tools read-only, model passed through.
 unset AI_REVIEW_MAX_ROUNDS
@@ -129,5 +142,9 @@ grep -q "· pi ·" .git/ai-review.log || fail "config reviewer not used"
 c --allow-empty -m "config case 2"
 AI_REVIEWER=codex "$script" default t >/dev/null
 grep -q "· codex ·" .git/ai-review.log || fail "env didn't override config"
+
+c --allow-empty -m "claude case"
+grep -q "claude case" <<<"$("$script" claude t)" || fail "claude review not returned"
+grep -q -- "--tools Read,Grep,Glob" "$STUB_ARGS" || fail "claude reviewer not read-only"
 
 echo "OK"

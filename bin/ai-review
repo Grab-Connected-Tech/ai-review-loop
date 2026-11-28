@@ -68,7 +68,6 @@ if (( round > 1 )) && [ "$head" = "$last" ]; then
   echo "No new commits since the last review. Commit your fixes first, or end the loop if you rejected every finding."
   exit 1
 fi
-echo "$head" >> "$state"
 
 # Diffs go to files the reviewer reads with its own tools, not into the prompt: no argv size
 # limit, and the reviewer can page through a diff larger than one read.
@@ -78,7 +77,8 @@ git diff "$base" HEAD > "$difffile"
 lines() { wc -l < "$1" | tr -d ' '; }
 since_last=""
 if (( round > 1 )); then
-  git log --reverse -p --format='commit %h: %s%n%n%b' "$last..HEAD" > "$deltafile"
+  from=$last; git merge-base --is-ancestor "$last" HEAD 2>/dev/null || from=$base
+  git log --reverse -p --format='commit %h: %s%n%n%b' "$from..HEAD" > "$deltafile"
   since_last="
 The commits made since your last review, with their messages and diffs, are in $deltafile ($(lines "$deltafile") lines). Read them too, and check that findings the author says were fixed really are."
 fi
@@ -104,41 +104,44 @@ events="$gitdir/ai-review.events.jsonl"
 printf '\n===== round %s/%s · %s%s · %s =====\n' "$round" "$max" "$reviewer" "${AI_REVIEW_MODEL:+ ($AI_REVIEW_MODEL)}" "$(date '+%H:%M:%S')" >> "$log"
 
 # ${model[@]+...}: bash 3.2 (macOS) treats an empty array as unset under `set -u`.
-# Writes live progress to $log and prints only the final review on stdout.
+# Writes live progress and reviewer errors to $log and prints only the final review on stdout.
+# `|| return`: set -e is off inside an `if`, so a failed reviewer must fail the function itself.
+# `fromjson?` skips non-JSON lines (update notices, warnings) instead of breaking the pipe.
 run_reviewer() {
   case "$reviewer" in
     agy)
-      agy ${model[@]+"${model[@]}"} --output-format stream-json -p "$prompt" | tee "$events" |
-        jq --unbuffered -rj '.step_update // empty
+      agy ${model[@]+"${model[@]}"} --output-format stream-json -p "$prompt" 2>>"$log" | tee "$events" |
+        jq --unbuffered -Rrj 'fromjson? | .step_update // empty
           | if .step_type == "tool" and .state == "ACTIVE" then "\n→ \(.tool_name) \(.tool_info.parameters | tostring | .[0:200])\n"
             elif .text_delta then .text_delta
-            else empty end' >> "$log"
-      jq -r 'select(.event == "result") | .result.response // empty' "$events" ;;
-    # ponytail: claude's text mode prints only at the end, so its log fills in one go. Use its stream-json for live progress if needed.
-    claude) claude -p ${model[@]+"${model[@]}"} "$prompt" | tee -a "$log" ;;
+            else empty end' >> "$log" || return
+      jq -Rr 'fromjson? | select(.event == "result") | .result.response // empty' "$events" ;;
     # Read-only tools: the reviewer must never edit the worker's code.
+    # ponytail: claude's text mode prints only at the end, so its log fills in one go. Use its stream-json for live progress if needed.
+    claude) claude -p --tools Read,Grep,Glob --no-session-persistence ${model[@]+"${model[@]}"} "$prompt" 2>>"$log" | tee -a "$log" ;;
     pi)
-      pi -p --mode json --no-session --tools read,grep,find,ls ${model[@]+"${model[@]}"} -- "$prompt" | tee "$events" |
-        jq --unbuffered -rj 'if .type == "tool_execution_start" then "\n→ \(.toolName) \(.args | tostring | .[0:200])\n"
+      pi -p --mode json --no-session --tools read,grep,find,ls ${model[@]+"${model[@]}"} -- "$prompt" 2>>"$log" | tee "$events" |
+        jq --unbuffered -Rrj 'fromjson? | if .type == "tool_execution_start" then "\n→ \(.toolName) \(.args | tostring | .[0:200])\n"
           elif .type == "message_update" and .assistantMessageEvent.type == "text_delta" then .assistantMessageEvent.delta
-          else empty end' >> "$log"
-      jq -rs '[.[] | select(.type == "message_end" and .message.role == "assistant")] | last
+          else empty end' >> "$log" || return
+      jq -Rrn '[inputs | fromjson? | select(.type == "message_end" and .message.role == "assistant")] | last
         | .message.content // [] | map(select(.type == "text") | .text) | join("")' "$events" ;;
     # codex exec runs in a read-only sandbox by default.
     codex)
-      codex exec --json --sandbox read-only ${model[@]+"${model[@]}"} "$prompt" | tee "$events" |
-        jq --unbuffered -rj 'if .type == "item.started" and .item.type == "command_execution" then "\n→ \(.item.command | .[0:200])\n"
+      codex exec --json --sandbox read-only ${model[@]+"${model[@]}"} "$prompt" 2>>"$log" | tee "$events" |
+        jq --unbuffered -Rrj 'fromjson? | if .type == "item.started" and .item.type == "command_execution" then "\n→ \(.item.command | .[0:200])\n"
           elif .type == "item.completed" and .item.type == "agent_message" then "\(.item.text)\n"
-          else empty end' >> "$log"
-      jq -rs '[.[] | select(.type == "item.completed" and .item.type == "agent_message")] | last | .item.text // empty' "$events" ;;
+          else empty end' >> "$log" || return
+      jq -Rrn '[inputs | fromjson? | select(.type == "item.completed" and .item.type == "agent_message")] | last | .item.text // empty' "$events" ;;
     # The built-in plan agent can't edit files.
     opencode)
-      opencode run --agent plan --format json ${model[@]+"${model[@]}"} "$prompt" | tee "$events" |
-        jq --unbuffered -rj 'if .type == "tool_use" then "\n→ \(.part.tool) \(.part.state.input | tostring | .[0:200])\n"
+      opencode run --agent plan --format json ${model[@]+"${model[@]}"} "$prompt" 2>>"$log" | tee "$events" |
+        jq --unbuffered -Rrj 'fromjson? | if .type == "tool_use" then "\n→ \(.part.tool) \(.part.state.input | tostring | .[0:200])\n"
           elif .type == "text" then .part.text
-          else empty end' >> "$log"
+          else empty end' >> "$log" || return
       # The review is the text of the last step.
-      jq -rs '(map(.type) | rindex("step_start")) as $i | .[$i:] | map(select(.type == "text") | .part.text) | join("")' "$events" ;;
+      jq -Rrn '[inputs | fromjson?] | (map(.type) | rindex("step_start")) as $i | .[$i:]
+        | map(select(.type == "text") | .part.text) | join("")' "$events" ;;
   esac
 }
 
@@ -148,5 +151,7 @@ if ! out=$(run_reviewer) || [ -z "$(echo "$out" | tr -d '[:space:]')" ]; then
   echo "End the loop and report this round as unreviewed."
   exit 0
 fi
+# Recorded only now, so a failed review doesn't use up a round or block a retry.
+echo "$head" >> "$state"
 echo "$out"
 exit 0

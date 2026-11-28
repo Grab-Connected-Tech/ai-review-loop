@@ -209,7 +209,7 @@ To change what reviewers focus on (security, performance, house style), edit thi
 - **The worker commits; the script enforces it.** `ai-review` refuses to review uncommitted changes and tells the worker to commit with a message that says what changed and why. The worker, not the script, writes the messages, because it knows what it did.
 - **The cap is enforced by the script, not the model.** `ai-review start` writes the base commit to `.git/ai-review-state`, and each round appends the commit it reviewed. The round number comes from that file, not a timer, so a long fix between rounds never resets it. Only the next `ai-review start` does. It lives inside `.git`, so it's never committed.
 - **No time limit; progress updates instead.** A big review can legitimately take a long time, so it's never cut off. The worker starts `ai-review` in the background with its output in `.git/ai-review.out`, checks `.git/ai-review.log` about every 2 minutes and tells you what the reviewer is doing. `ai-review` always ends its output with `[ai-review finished]`, so the worker knows when the review is complete. An empty or failed review is reported as such, never passed off as a clean one.
-- **Live progress without noise.** `agy` streams events (`--output-format stream-json`). `ai-review` turns them into readable lines in `.git/ai-review.log` and hands the worker only the final review. `pi`, `codex` and `opencode` stream the same way (`--mode json`, `--json`, `--format json`). Every reviewer is read-only: `pi` gets only read tools, `codex exec` runs in its read-only sandbox and `opencode` uses its `plan` agent. With `claude` as the reviewer, the log fills in at the end of the round instead of live.
+- **Live progress without noise.** `agy` streams events (`--output-format stream-json`). `ai-review` turns them into readable lines in `.git/ai-review.log` and hands the worker only the final review. `pi`, `codex` and `opencode` stream the same way (`--mode json`, `--json`, `--format json`). Reviewers are read-only: `claude` and `pi` get only read tools, `codex exec` runs in its read-only sandbox and `opencode` uses its `plan` agent. `agy` has no read-only mode that still answers in print mode (`--mode plan` stops at a plan), so it relies on the prompt. Reviewer errors also go to the log, and a review that fails doesn't use up a round. With `claude` as the reviewer, the log fills in at the end of the round instead of live.
 - **Always runs from the repo root.** Wherever the worker calls it from, `ai-review` switches to the git root first, so the reviewer sees the whole project and no new file is missed.
 
 ## 🔌 Adding another AI
@@ -223,7 +223,7 @@ To change what reviewers focus on (security, performance, house style), edit thi
 ./test/check.sh
 ```
 
-This runs `ai-review` against a throwaway repo with a stand-in reviewer. It covers refusing a dirty start and uncommitted work, the full and since-last-review diffs, passing the task and notes, rejecting bad input, the round cap, and the reset on `ai-review start`.
+This runs `ai-review` against a throwaway repo with a stand-in reviewer. It covers refusing a dirty start and uncommitted work, the full and since-last-review diffs, passing the task and notes, rejecting bad input, the round cap, the reset on `ai-review start`, failed reviews (not passed off as reviews, and retryable), amended commits, read-only reviewer flags, and the installed defaults.
 
 ## ⚠️ Known limits
 
