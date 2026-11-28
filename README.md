@@ -8,6 +8,7 @@ One command, the AI subscriptions you already pay for, no API keys.
 ![shell](https://img.shields.io/badge/shell-bash-4EAA25?logo=gnubash&logoColor=white)
 ![works with](https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Antigravity%20%C2%B7%20Codex%20%C2%B7%20opencode%20%C2%B7%20pi-8A2BE2)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
+[![CI](https://github.com/Grab-Connected-Tech/review-loop/actions/workflows/ci.yml/badge.svg)](https://github.com/Grab-Connected-Tech/review-loop/actions/workflows/ci.yml)
 
 </div>
 
