@@ -158,13 +158,14 @@ Put options before the task, in any order:
 ```
 /review-loop rounds=3 fix the date parsing bug
 /review-loop reviewer=claude fix the date parsing bug
+/review-loop reviewer=self fix the date parsing bug
 /review-loop reviewer=claude rounds=8 refactor the invoice exporter
 /review-loop reviewer=pi model=openai/gpt-5.1 fix the date parsing bug
 ```
 
 | Option | Default | What it does |
 |---|---|---|
-| `reviewer=NAME` | picked at install (`agy`) | Which CLI reviews: `agy`, `claude`, `pi`, `codex` or `opencode` |
+| `reviewer=NAME` | picked at install (`agy`) | Which CLI reviews: `agy`, `claude`, `pi`, `codex` or `opencode`, or `self` for the CLI doing the task |
 | `model=NAME` | the CLI's own default | Reviewer model, passed as `--model` (e.g. `sonnet`, `openai/gpt-5.1`, `sonnet:high` for pi) |
 | `rounds=N` | picked at install (`5`) | Maximum review rounds before the loop stops |
 

@@ -8,6 +8,7 @@ The task may start with options, in any order: `rounds=N`, `reviewer=NAME`, `mod
 - `rounds=N`: put `AI_REVIEW_MAX_ROUNDS=N ` right before `nohup` in the command below.
 - `model=NAME`: put `AI_REVIEW_MODEL=NAME ` right before `nohup` in the command below (the reviewer's model).
 - `reviewer=NAME`: use NAME as the first ai-review argument instead of `default`.
+  `reviewer=self` means the CLI you are running in: use `claude`, `agy`, `codex`, `opencode` or `pi` as NAME.
 
 Before changing anything, run: ai-review start
 If it reports uncommitted changes, stop and tell the user to commit or stash them first.
