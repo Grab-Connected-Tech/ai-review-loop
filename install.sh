@@ -2,9 +2,18 @@
 # ./install.sh              pick workers and defaults interactively
 # ./install.sh --yes        no questions: every installed CLI, keeps or picks a default reviewer
 # ./install.sh --uninstall  remove everything this installer added
+# curl -fsSL .../install.sh | bash   clones to ~/.local/share/review-loop, then runs from there
 # Symlinks (not copies) so edits in this repo take effect immediately.
 set -euo pipefail
-here="$(cd "$(dirname "$0")" && pwd)"
+here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+if [ ! -f "$here/bin/ai-review" ]; then
+  dir="${REVIEW_LOOP_DIR:-$HOME/.local/share/review-loop}"
+  if [ -d "$dir/.git" ]; then git -C "$dir" pull -q --ff-only
+  else git clone -q https://github.com/Grab-Connected-Tech/review-loop.git "$dir"; fi
+  # Piped from curl, stdin is the script: hand the menus the keyboard when there is one.
+  if (exec </dev/tty) 2>/dev/null; then exec "$dir/install.sh" "$@" </dev/tty; fi
+  exec "$dir/install.sh" "$@"
+fi
 cfg="${XDG_CONFIG_HOME:-$HOME/.config}/review-loop/config"
 pi_prompts="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/prompts"
 
@@ -145,8 +154,8 @@ done
 $any || warn "No worker selected. Only ai-review will be installed."
 printf '  Reviewer %s%s%s · up to %s%s%s rounds\n' "$B" "$reviewer" "$N" "$B" "$rounds" "$N"
 for i in "${!ids[@]}"; do
-  if [ "${sel[i]}" = 1 ] && [ "${ids[i]}" = "$reviewer" ]; then
-    warn "${names[i]} would review its own work. Add reviewer=NAME when it's the worker."
+  if [ "${sel[i]}" = 1 ] && [ "${ids[i]}" = "$reviewer" ] && [ ${#revs[@]} -gt 1 ]; then
+    warn "${names[i]} reviews its own work by default. Add reviewer=NAME for a second model."
   fi
 done
 ask "Install?" || { echo "  Nothing changed."; exit 0; }
@@ -183,10 +192,6 @@ if [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
   else
     warn "Add ~/.local/bin to your PATH so workers can run ai-review."
   fi
-fi
-
-if $tty && ask "Run the self-check? It uses no quota."; then
-  if out=$("$here/test/check.sh" 2>&1); then ok "self-check passed"; else warn "self-check failed: $out"; fi
 fi
 
 if $any; then

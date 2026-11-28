@@ -2,7 +2,7 @@
 
 # 🔁 review-loop
 
-**One AI writes the code. A different AI reviews it. They go back and forth until the reviewer says LGTM.**
+**One AI writes the code. Another AI reviews it. They go back and forth until the reviewer says LGTM.**
 
 The review step runs automatically, using the subscriptions you already pay for. No API keys.
 
@@ -42,25 +42,27 @@ Claude does the task ─▶ copy diff ─▶ paste to Gemini ─▶ copy review 
 
 ## 🚀 Quick start
 
-### 1. Install the CLIs
+### 1. Install a CLI
+
+Any one is enough: it does the work and, in a separate read-only session, the review. Install more to have a different model review.
 
 | CLI | Install | Sign in |
 |---|---|---|
 | **Claude Code** | `curl -fsSL https://claude.ai/install.sh \| bash` | run `claude` once |
-| **Antigravity CLI** | see [antigravity.google](https://antigravity.google) | run `agy` once |
-| **pi** (optional) | see [pi.dev](https://pi.dev) | run `pi`, then `/login` |
-| **Codex** (optional) | `npm i -g @openai/codex` | run `codex`, then sign in with ChatGPT |
-| **opencode** (optional) | `curl -fsSL https://opencode.ai/install \| bash` | `opencode auth login` |
+| **Antigravity** | see [antigravity.google](https://antigravity.google) | run `agy` once |
+| **pi** | see [pi.dev](https://pi.dev) | run `pi`, then `/login` |
+| **Codex** | `npm i -g @openai/codex` | run `codex`, then sign in with ChatGPT |
+| **opencode** | `curl -fsSL https://opencode.ai/install \| bash` | `opencode auth login` |
 
-> The Claude Code **VS Code extension** can run the loop as the worker on its own. The standalone `claude` CLI is only needed if Claude should be a *reviewer*.
+> The Claude Code **VS Code extension** can be the worker without the `claude` CLI, but the review needs a CLI: install `claude` too, or any other one above.
 
 ### 2. Install review-loop
 
 ```bash
-git clone https://github.com/Grab-Connected-Tech/review-loop.git ~/Projects/review-loop
-cd ~/Projects/review-loop
-./install.sh
+curl -fsSL https://raw.githubusercontent.com/Grab-Connected-Tech/review-loop/main/install.sh | bash
 ```
+
+This clones the repo to `~/.local/share/review-loop` (set `REVIEW_LOOP_DIR` to change it) and runs its installer. Running it again pulls the latest version. To work on review-loop itself, clone it anywhere and run `./install.sh` from there.
 
 The installer finds the AI CLIs on your machine, lets you pick which ones get `/review-loop` and which one reviews by default, and sets the round limit. It *symlinks* files into `~/.local/bin` and each CLI's command or skill folder (see [Components](#components)), so any edit in this repo takes effect immediately, and offers to add `~/.local/bin` to your `PATH`. Run it again any time to change your choices.
 
@@ -228,7 +230,7 @@ This runs `ai-review` against a throwaway repo with a stand-in reviewer. It cove
 ## ⚠️ Known limits
 
 - A very large diff (tens of thousands of lines) may exceed what the reviewer model can hold in context at once, so its review of that task gets shallower. Split huge tasks.
-- Every round uses quota from both subscriptions.
+- Every round uses quota from the worker's and the reviewer's subscriptions.
 
 ## 📜 History
 
