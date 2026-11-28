@@ -230,7 +230,8 @@ This runs `ai-review` against a throwaway repo with a stand-in reviewer. It cove
 
 ## 📜 History
 
-- **2026-11-26:** Gemini CLI stopped accepting Google AI Pro/Ultra sign-ins (consumer tiers were retired on 2026-06-18; users are sent to Antigravity). The reviewer moved from `gemini -p` to `agy -p`. A `/review-loop` command with Antigravity as the *worker* isn't set up yet.
+- **2026-11-26:** Gemini CLI stopped accepting Google AI Pro/Ultra sign-ins (consumer tiers were retired on 2026-06-18; users are sent to Antigravity). The reviewer moved from `gemini -p` to `agy -p`.
+- **2026-11-28:** `/review-loop` is installed as an Antigravity skill, so `agy` can be the *worker* too (reviewer defaults to `claude`).
 
 ## 📄 License
 
