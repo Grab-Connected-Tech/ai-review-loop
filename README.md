@@ -224,11 +224,17 @@ You are a strict senior reviewer. The author was given the task below and commit
 Read the whole change from .git/ai-review.diff (N lines; if it is long, read it in parts until you have seen all of it).
 The commits made since your last review, with their messages and diffs, are in .git/ai-review.delta.diff (M lines).
 Read them too, and check that findings the author says were fixed really are.        ← round 2 onwards
-Check that:
-1. The change fully accomplishes the task: flag any requirement that is missing, partial, or misunderstood.
-2. It has no bugs, missed edge cases, regressions or anything QA would bounce.
-You may read other files in the repo for context. List concrete findings with file:line.
-If nothing is worth changing, reply with exactly: LGTM
+Don't trust the diff alone: open the files it touches, follow the callers and callees of anything changed, and trace the real inputs through the new code. Check:
+1. Task: every requirement is met fully, not partially or in a misread form. Nothing unasked-for slipped in (unrelated edits, drive-by refactors, leftover debug code).
+2. Correctness: logic errors, off-by-one, wrong conditions, unhandled empty/null/zero/huge/malformed/unicode input, first run vs. repeat run, partial failure halfway through.
+3. Breakage: other callers of a changed function, config, file format, CLI flag or API still work; existing behavior users rely on didn't silently change; a sibling code path with the same bug wasn't left unfixed.
+4. Failure paths: errors are handled or surfaced, not swallowed; nothing leaves data, files or state half-written; resources get cleaned up; retries and timeouts are sane.
+5. Safety: untrusted input is validated; no injection, unsafe quoting, path traversal, leaked secrets or overly broad permissions.
+6. Concurrency and environment: races, ordering assumptions, shared state; platform differences (OS, shell, versions) the code will actually run on.
+7. Root cause: a bug fix addresses the cause, not just the symptom the task named; a fix in the shared function beats a guard in each caller.
+8. Less code: anything that didn't need building; an existing helper, the standard library, a platform feature or an installed dependency that already does it; abstractions, config or a new dependency nobody asked for; code that could be deleted instead of added.
+
+Only report what you would block a merge on, most severe first. Skip style preferences and nitpicks. For each finding give file:line, what goes wrong and the concrete input or scenario that triggers it. If nothing is worth changing, reply with exactly: LGTM
 
 TASK:            <your task>
 Already discussed in earlier rounds:  <previous findings + decisions>
