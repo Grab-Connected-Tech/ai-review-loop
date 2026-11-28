@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs ai-review against a throwaway repo with a stub `agy`, so no quota is used.
+# Runs ai-review against a throwaway repo with stub reviewer CLIs, so no quota is used.
 set -euo pipefail
 script="$(cd "$(dirname "$0")/.." && pwd)/bin/ai-review"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
@@ -21,7 +21,23 @@ jq -cn --arg r "$r" '{type:"tool_execution_start",toolName:"read",args:{path:"x"
   {type:"message_update",assistantMessageEvent:{type:"text_delta",delta:$r}},
   {type:"message_end",message:{role:"assistant",content:[{type:"text",text:$r}]}}'
 EOF2
-chmod +x "$tmp/stub/agy" "$tmp/stub/pi"
+# Stubs speak codex exec --json and opencode run --format json, ending with an earlier message
+# that must not be taken as the review.
+cat > "$tmp/stub/codex" <<'EOF3'
+#!/bin/bash
+echo "$*" > "$STUB_ARGS"
+jq -cn --arg r "${@: -1}" '{type:"item.completed",item:{type:"agent_message",text:"Reading the diff."}},
+  {type:"item.started",item:{type:"command_execution",command:"cat x"}},
+  {type:"item.completed",item:{type:"agent_message",text:$r}}'
+EOF3
+cat > "$tmp/stub/opencode" <<'EOF4'
+#!/bin/bash
+echo "$*" > "$STUB_ARGS"
+jq -cn --arg r "${@: -1}" '{type:"step_start"},{type:"text",part:{text:"Reading the diff."}},
+  {type:"tool_use",part:{tool:"read",state:{input:{filePath:"x"}}}},
+  {type:"step_start"},{type:"text",part:{text:$r}},{type:"step_finish"}'
+EOF4
+chmod +x "$tmp/stub/agy" "$tmp/stub/pi" "$tmp/stub/codex" "$tmp/stub/opencode"
 export STUB_ARGS="$tmp/pi-args"
 export PATH="$tmp/stub:$PATH"
 fail() { echo "FAIL: $1"; exit 1; }
@@ -88,5 +104,16 @@ grep -q -- "--model sonnet:high" "$STUB_ARGS" || fail "model not passed to pi"
 grep -q "→ read" .git/ai-review.log || fail "pi tool calls not logged"
 c --allow-empty -m "pi case 2"
 "$script" pi t >/dev/null; grep -q -- "--model" "$STUB_ARGS" && fail "--model passed without AI_REVIEW_MODEL"
+
+# codex and opencode reviewers: only the final message returned, read-only, tool calls logged.
+for r in codex opencode; do
+  c --allow-empty -m "$r case"
+  out=$(AI_REVIEW_MODEL=m1 "$script" $r "$r task")
+  grep -q "$r task" <<<"$out" || fail "$r review not returned"
+  grep -q "Reading the diff" <<<"$out" && fail "$r returned an earlier message"
+  grep -q -- "--model m1" "$STUB_ARGS" || fail "model not passed to $r"
+  grep -qE -- "--sandbox read-only|--agent plan" "$STUB_ARGS" || fail "$r reviewer not read-only"
+  grep -q "→ " .git/ai-review.log || fail "$r tool calls not logged"
+done
 
 echo "OK"

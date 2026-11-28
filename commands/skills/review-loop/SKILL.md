@@ -1,8 +1,8 @@
 ---
 name: review-loop
-description: Implement a task, then loop with another AI reviewer until LGTM. Use when the user runs /review-loop.
+description: Implement a task, then loop with another AI reviewer until LGTM. Use when the user runs /review-loop or $review-loop.
 ---
-Task: the text the user wrote after /review-loop.
+Task: the text the user wrote after /review-loop (or $review-loop).
 
 The task may start with options, in any order: `rounds=N`, `reviewer=NAME`, `model=NAME`. Strip them from the task.
 - `rounds=N`: prefix every ai-review call below with `AI_REVIEW_MAX_ROUNDS=N `.

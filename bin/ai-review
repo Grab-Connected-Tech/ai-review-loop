@@ -1,6 +1,6 @@
 #!/bin/bash
 # usage: ai-review start                      before changing anything: records where the task begins
-#        ai-review <agy|claude|pi> "<original task>" ["notes from previous rounds"]
+#        ai-review <agy|claude|pi|codex|opencode> "<original task>" ["notes from previous rounds"]
 # env:   AI_REVIEWER (default agy), AI_REVIEW_MODEL (reviewer's --model, default: its own default),
 #        AI_REVIEW_MAX_ROUNDS (default 5)
 # Watch a review live: tail -f .git/ai-review.log
@@ -36,7 +36,7 @@ fi
 [ -n "$task" ] || { echo "missing task: ai-review <reviewer> \"<original task>\" [notes]" >&2; exit 1; }
 [[ "$max" =~ ^[1-9][0-9]*$ ]] || { echo "AI_REVIEW_MAX_ROUNDS must be a positive integer, got: $max" >&2; exit 1; }
 case "$reviewer" in
-  agy|claude|pi) ;;
+  agy|claude|pi|codex|opencode) ;;
   *) echo "unknown reviewer: $reviewer" >&2; exit 1 ;;
 esac
 
@@ -120,6 +120,21 @@ run_reviewer() {
           else empty end' >> "$log"
       jq -rs '[.[] | select(.type == "message_end" and .message.role == "assistant")] | last
         | .message.content // [] | map(select(.type == "text") | .text) | join("")' "$events" ;;
+    # codex exec runs in a read-only sandbox by default.
+    codex)
+      codex exec --json --sandbox read-only ${model[@]+"${model[@]}"} "$prompt" | tee "$events" |
+        jq --unbuffered -rj 'if .type == "item.started" and .item.type == "command_execution" then "\n→ \(.item.command | .[0:200])\n"
+          elif .type == "item.completed" and .item.type == "agent_message" then "\(.item.text)\n"
+          else empty end' >> "$log"
+      jq -rs '[.[] | select(.type == "item.completed" and .item.type == "agent_message")] | last | .item.text // empty' "$events" ;;
+    # The built-in plan agent can't edit files.
+    opencode)
+      opencode run --agent plan --format json ${model[@]+"${model[@]}"} "$prompt" | tee "$events" |
+        jq --unbuffered -rj 'if .type == "tool_use" then "\n→ \(.part.tool) \(.part.state.input | tostring | .[0:200])\n"
+          elif .type == "text" then .part.text
+          else empty end' >> "$log"
+      # The review is the text of the last step.
+      jq -rs '(map(.type) | rindex("step_start")) as $i | .[$i:] | map(select(.type == "text") | .part.text) | join("")' "$events" ;;
   esac
 }
 

@@ -49,6 +49,8 @@ Claude does the task ─▶ copy diff ─▶ paste to Gemini ─▶ copy review 
 | **Claude Code** | `curl -fsSL https://claude.ai/install.sh \| bash` | run `claude` once |
 | **Antigravity CLI** | see [antigravity.google](https://antigravity.google) | run `agy` once |
 | **pi** (optional) | see [pi.dev](https://pi.dev) | run `pi`, then `/login` |
+| **Codex** (optional) | `npm i -g @openai/codex` | run `codex`, then sign in with ChatGPT |
+| **opencode** (optional) | `curl -fsSL https://opencode.ai/install \| bash` | `opencode auth login` |
 
 > The Claude Code **VS Code extension** can run the loop as the worker on its own. The standalone `claude` CLI is only needed if Claude should be a *reviewer*.
 
@@ -60,15 +62,17 @@ cd ~/Projects/ai-review-loop
 ./install.sh
 ```
 
-The installer *symlinks* files into `~/.local/bin`, `~/.claude/commands` and `~/.pi/agent/prompts`, so any edit in this repo takes effect immediately. Make sure `~/.local/bin` is on your `PATH`.
+The installer *symlinks* files into `~/.local/bin` and each CLI's command or skill folder (see [Components](#components)), so any edit in this repo takes effect immediately. Make sure `~/.local/bin` is on your `PATH`.
 
 ### 3. Use it
 
-Start from a clean working tree: the loop refuses to start if there are uncommitted changes, so the review covers only this task. Then, in Claude Code (terminal or VS Code) or pi:
+Start from a clean working tree: the loop refuses to start if there are uncommitted changes, so the review covers only this task. Then, in Claude Code (terminal or VS Code), Antigravity, pi or opencode:
 
 ```
 /review-loop add retry with exponential backoff to the payment webhook handler
 ```
+
+In Codex, skills start with `$`: `$review-loop add retry ...`
 
 The first time Claude runs `ai-review`, choose **always allow** so later rounds don't stop to ask for permission.
 
@@ -103,7 +107,7 @@ Put options before the task, in any order:
 
 | Option | Default | What it does |
 |---|---|---|
-| `reviewer=NAME` | `agy` | Which CLI reviews: `agy`, `claude` or `pi` |
+| `reviewer=NAME` | `agy` | Which CLI reviews: `agy`, `claude`, `pi`, `codex` or `opencode`. From Antigravity and Codex the default is `claude`, so a CLI never reviews its own work |
 | `model=NAME` | the CLI's own default | Reviewer model, passed as `--model` (e.g. `sonnet`, `openai/gpt-5.1`, `sonnet:high` for pi) |
 | `rounds=N` | `5` | Maximum review rounds before the loop stops |
 
@@ -164,7 +168,8 @@ flowchart TD
 | File | Installed to | Role |
 |---|---|---|
 | [`bin/ai-review`](bin/ai-review) | `~/.local/bin/ai-review` | Reviewer gateway: collects the committed changes, builds the prompt, enforces the round cap and calls the reviewer CLI. **The only file that knows about specific providers.** |
-| [`commands/claude/review-loop.md`](commands/claude/review-loop.md) | `~/.claude/commands/`, `~/.pi/agent/prompts/` | `/review-loop` for Claude Code or pi as worker |
+| [`commands/claude/review-loop.md`](commands/claude/review-loop.md) | `~/.claude/commands/`, `~/.pi/agent/prompts/`, `~/.config/opencode/commands/` | `/review-loop` for Claude Code, pi or opencode as worker |
+| [`commands/skills/review-loop/`](commands/skills/review-loop/SKILL.md) | `~/.gemini/config/skills/`, `~/.agents/skills/` | The same loop as a skill, for Antigravity or Codex as worker |
 | [`commands/gemini/review-loop.toml`](commands/gemini/review-loop.toml) | `~/.gemini/commands/` | Same loop for Gemini CLI as worker. *Inactive*: Gemini CLI no longer accepts AI Pro/Ultra logins (see [History](#-history)). |
 | [`install.sh`](install.sh) | | Symlinks everything into place |
 | [`test/check.sh`](test/check.sh) | | Self-check with a stand-in reviewer (uses no quota) |
@@ -201,19 +206,13 @@ To change what reviewers focus on (security, performance, house style), edit thi
 - **The worker commits; the script enforces it.** `ai-review` refuses to review uncommitted changes and tells the worker to commit with a message that says what changed and why. The worker, not the script, writes the messages, because it knows what it did.
 - **The cap is enforced by the script, not the model.** `ai-review start` writes the base commit to `.git/ai-review-state`, and each round appends the commit it reviewed. The round number comes from that file, not a timer, so a long fix between rounds never resets it. Only the next `ai-review start` does. It lives inside `.git`, so it's never committed.
 - **No time limit; progress updates instead.** A big review can legitimately take a long time, so it's never cut off. The worker starts `ai-review` in the background with its output in `.git/ai-review.out`, checks `.git/ai-review.log` about every 2 minutes and tells you what the reviewer is doing. `ai-review` always ends its output with `[ai-review finished]`, so the worker knows when the review is complete. An empty or failed review is reported as such, never passed off as a clean one.
-- **Live progress without noise.** `agy` streams events (`--output-format stream-json`). `ai-review` turns them into readable lines in `.git/ai-review.log` and hands the worker only the final review. `pi` streams the same way (`--mode json`). With `claude` as the reviewer, the log fills in at the end of the round instead of live.
+- **Live progress without noise.** `agy` streams events (`--output-format stream-json`). `ai-review` turns them into readable lines in `.git/ai-review.log` and hands the worker only the final review. `pi`, `codex` and `opencode` stream the same way (`--mode json`, `--json`, `--format json`). Every reviewer is read-only: `pi` gets only read tools, `codex exec` runs in its read-only sandbox and `opencode` uses its `plan` agent. With `claude` as the reviewer, the log fills in at the end of the round instead of live.
 - **Always runs from the repo root.** Wherever the worker calls it from, `ai-review` switches to the git root first, so the reviewer sees the whole project and no new file is missed.
 
 ## 🔌 Adding another AI
 
-For example, OpenAI Codex:
-
-1. **As a reviewer:** add one line to the `case` in [`bin/ai-review`](bin/ai-review):
-   ```bash
-   codex)  cmd=(codex exec) ;;
-   ```
-   Then use `/review-loop reviewer=codex ...`.
-2. **As a worker (optional):** copy `commands/claude/review-loop.md` into that CLI's command folder (Codex: `~/.codex/prompts/`) and add a matching `ln` line to `install.sh`.
+1. **As a reviewer:** add a branch to the `case` in `run_reviewer` in [`bin/ai-review`](bin/ai-review) that runs the CLI headless and read-only and prints only its final reply (`claude)` is the one-line example), and add the name to the list of allowed reviewers. Then use `/review-loop reviewer=NAME ...`.
+2. **As a worker (optional):** link `commands/claude/review-loop.md` (a `$ARGUMENTS` command) or `commands/skills/review-loop` (a skill) into that CLI's folder with an `ln` line in `install.sh`.
 
 ## 🧪 Testing
 
@@ -232,6 +231,7 @@ This runs `ai-review` against a throwaway repo with a stand-in reviewer. It cove
 
 - **2026-11-26:** Gemini CLI stopped accepting Google AI Pro/Ultra sign-ins (consumer tiers were retired on 2026-06-18; users are sent to Antigravity). The reviewer moved from `gemini -p` to `agy -p`.
 - **2026-11-28:** `/review-loop` is installed as an Antigravity skill, so `agy` can be the *worker* too (reviewer defaults to `claude`).
+- **2026-11-28:** Added Codex and opencode as reviewers and workers.
 
 ## 📄 License
 
