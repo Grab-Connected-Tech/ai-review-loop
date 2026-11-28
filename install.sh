@@ -34,7 +34,8 @@ ask()  { local a=y; $tty && read -rp "  $1 ${D}[Y/n]${N} " a; [[ ! "$a" =~ ^[Nn]
 # Arrow-key menu. menu 1 ITEM...: checkboxes toggling sel[]. menu 0 ITEM...: one choice, left in $cur.
 menu() {
   local multi=$1 n i key mark ptr item; shift; n=$#
-  printf '  %s↑/↓ move · %senter confirm%s\n' "$D" "$([ "$multi" = 1 ] && echo 'space toggle · ')" "$N"
+  if [ "$multi" = 1 ]; then printf '  %s↑↓%s move   %sspace%s select   %senter%s confirm\n' "$B" "$N" "$B" "$N" "$B" "$N"
+  else printf '  %s↑↓%s move   %senter%s choose\n' "$B" "$N" "$B" "$N"; fi
   printf '\033[?25l'
   while :; do
     i=0
@@ -91,12 +92,12 @@ for i in "${!ids[@]}"; do
 done
 command -v jq >/dev/null || warn "jq is missing (brew install jq). Every reviewer except claude needs it."
 
-# Workers: preselect installed CLIs and whatever is already set up. The Claude Code VS Code
-# extension works without the claude CLI, so ~/.claude counts too. Gemini CLI only if already set up.
+# Workers: preselect installed CLIs. The Claude Code VS Code extension works without the
+# claude CLI, so ~/.claude counts too. Gemini CLI only if it's installed and already set up.
 sel=()
 for i in "${!ids[@]}"; do
-  sel[i]=0
-  if ours "${dests[i]}" || { [ "${ids[i]}" != gemini ] && [ "${found[i]}" = 1 ]; }; then sel[i]=1; fi
+  sel[i]=${found[i]}
+  if [ "${ids[i]}" = gemini ] && ! ours "${dests[i]}"; then sel[i]=0; fi
 done
 [ -d ~/.claude ] && sel[0]=1
 if $tty; then
