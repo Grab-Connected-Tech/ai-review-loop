@@ -2,6 +2,8 @@ name: CI
 
 on:
   push:
+    # add-ci-workflow is here so CI proves itself green before the README
+    # badge goes public; drop this entry in the PR that merges the branch.
     branches: [main, add-ci-workflow]
   pull_request:
 
@@ -17,5 +19,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: Install jq
+        if: runner.os == 'macOS'
+        run: command -v jq >/dev/null || brew install jq
       - name: Run test/check.sh
         run: bash test/check.sh
