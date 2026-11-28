@@ -1,44 +1,96 @@
 <div align="center">
 
-# 🔁 review-loop
+<img src="assets/banner.svg" alt="review-loop: One AI writes the code. Another reviews it. Until LGTM." width="576">
 
-**One AI writes the code. Another AI reviews it. They go back and forth until the reviewer says LGTM.**
-
-The review step runs automatically, using the subscriptions you already pay for. No API keys.
+**Hand off a task. Get it back built, reviewed and fixed.**<br>
+One command, the AI subscriptions you already pay for, no API keys.
 
 ![shell](https://img.shields.io/badge/shell-bash-4EAA25?logo=gnubash&logoColor=white)
-![Claude Code](https://img.shields.io/badge/worker-Claude%20Code-D97757)
-![Antigravity](https://img.shields.io/badge/reviewer-Antigravity%20CLI-4285F4?logo=google&logoColor=white)
+![works with](https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Antigravity%20%C2%B7%20Codex%20%C2%B7%20opencode%20%C2%B7%20pi-8A2BE2)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 
 </div>
 
 ---
 
-## 🤔 The problem
+## 🤔 Why
 
-A single AI coding assistant tends to miss its own blind spots: an empty list that crashes, a requirement that slipped, an edge case QA will find in five minutes. A second model with different training catches a lot of these.
+AI coding assistants are fast and confident, and that's the problem. They ship the happy path and miss the empty list that crashes, the requirement that slipped halfway through, the edge case QA finds in five minutes. They rarely catch their own mistakes, because they're re-reading code they already believe is right.
 
-The manual version of that works, but it's tedious:
+Teams fix this with code review, and you can do the same with AI: have a second AI review the first one's work. Doing it by hand is tedious:
 
 ```
-Claude does the task ─▶ copy diff ─▶ paste to Gemini ─▶ copy review ─▶ paste to Claude
+AI does the task ─▶ copy diff ─▶ paste into another AI ─▶ copy review ─▶ paste back
         ▲                                                                    │
-        └──────────── Claude fixes what it agrees with ◀────────────────────┘
+        └──────────── first AI fixes what it agrees with ◀───────────────────┘
                          ...repeat until clean, by hand
 ```
 
-**review-loop removes the copy-paste.** You type one command and get back finished work plus a table of what the reviewer found, what was fixed and why anything was rejected. That means fewer tickets bounced back from QA.
+**review-loop does the copy-paste for you.** You type one command. It comes back when the reviewer has nothing left to flag, with a table of every finding and what happened to it.
 
-## ✨ What you get
+## 🎯 What to expect
 
-- **📋 Task-aware reviews.** The reviewer sees the original task, not just the diff, so it flags missing requirements as well as bugs.
-- **🧠 The worker decides.** The AI that did the work judges each finding: it fixes what it agrees with and explains what it rejects. The reviewer never edits code.
-- **🛑 A hard stop.** The round limit (default 5) is enforced by the script, not the model, so the loop can't run forever even if a model ignores its instructions.
-- **🗒️ Memory between rounds.** Earlier findings and decisions go back to the reviewer, so it doesn't repeat points that were already settled.
-- **🧾 A commit trail.** The worker commits each step with a message saying what changed and why. Good work from earlier rounds can't be lost, and `git log` shows exactly what each round changed. Round numbers never appear in your history.
-- **🔌 Easy to extend.** Adding a new AI CLI is one line.
-- **💳 Uses your subscriptions.** Each CLI signs in with its own subscription. No API keys, no per-token billing.
+Here's what happens after you type `/review-loop <task>` in your AI assistant:
+
+1. **🧑‍💻 Your AI does the task.** As usual, but it commits the work with clear messages that say what changed and why.
+2. **🔍 A reviewer checks it.** A separate AI session reads the full change and the original task. It's read-only, so it can point at problems but can't touch your code.
+3. **⚖️ Your AI weighs each finding.** It fixes what it agrees with and turns down the rest with a one-line reason. Reviewers can be wrong too, and nothing gets changed just because one said so.
+4. **🔁 Repeat.** The reviewer checks the fixes and looks again, without repeating points that were already settled. This goes on until it says **LGTM** or the round limit (default 5) is hit.
+5. **📋 You get a summary.** Every finding, whether it was fixed or rejected, and why.
+
+**While it runs:** each round takes a few minutes, and reviews have no time limit. About every 2 minutes your AI tells you in one line what the reviewer is doing, like *"Reviewer is reading webhook.py around the retry loop"*. You can also follow along live in a terminal.
+
+**When it's done:** your branch has normal, readable commits, the kind you'd make yourself. No "round 3 fixes", nothing to squash, nothing extra in your repo.
+
+## 🎬 What a run looks like
+
+```
+You:      /review-loop make avg() return the average of a list of numbers
+
+Claude:   [implements: return sum(xs) / len(xs), commits]
+
+  Reviewer is reading m.py and the diff…
+
+[review round 1/5]  ← Antigravity
+  1. m.py:2: avg([]) raises ZeroDivisionError. Guard empty input.
+  2. m.py:2: consider using statistics.mean instead.
+
+Claude:   1 agreed → raises ValueError on an empty list, commits
+          2 rejected → statistics.mean is slower and the task didn't ask for it
+
+[review round 2/5]  ← Antigravity
+  LGTM
+
+| Finding                 | Result   | Reason                                |
+|-------------------------|----------|---------------------------------------|
+| ZeroDivisionError on [] | fixed    |                                       |
+| Use statistics.mean     | rejected | slower, and not asked for in the task |
+```
+
+## ✨ Why it works
+
+- **📋 Reviews against the task, not just the diff.** The reviewer sees what you asked for, so it catches what's *missing* as well as what's broken.
+- **🧠 The AI that did the work makes the call.** It knows why the code is the way it is, so it fixes real problems and pushes back on noise.
+- **👀 A fresh pair of eyes, even from the same AI.** The reviewer starts from nothing: no memory of how the code was written, no attachment to it. For a truly different view, review with a model from another vendor.
+- **🛑 It always stops.** The round limit is enforced by a script, not by asking the model nicely, so it can't loop forever.
+- **🗒️ It remembers.** Earlier findings and decisions go back to the reviewer each round, so settled points stay settled.
+- **🧾 Nothing gets lost.** Every step is a commit, so good work from earlier rounds is always there and `git log` tells the whole story.
+- **💳 Uses the subscriptions you already have.** Each CLI signs in with your own plan. No API keys, no per-token bills.
+- **🔌 Works with the AI you use.** Claude Code, Antigravity, Codex, opencode and pi can each do the work, review it, or both. Adding another CLI takes a few lines.
+
+## 💡 Good to know
+
+**Do I need two AIs?** No. One is enough: it does the work and, in a separate read-only session, the review. Having more lets a different model review, which catches more.
+
+**Can the reviewer change my code?** No. Reviewers run read-only and only reply with findings. Your AI decides what to change.
+
+**What if they disagree?** Your AI has the final say. Every rejected finding is listed with its reason, so you can step in when you disagree with the call.
+
+**Does it replace human review or tests?** No. It catches the obvious and not-so-obvious misses *before* a person sees the code, so human review can focus on what matters. Keep your tests.
+
+**What does it cost?** Nothing beyond your subscriptions. Each round uses some of your worker's and reviewer's usage.
+
+**What makes a good task?** One focused change per run, like a feature, a bug fix or a refactor. Huge tasks make huge diffs, and reviews of those get shallower.
 
 ## 🚀 Quick start
 
@@ -133,26 +185,6 @@ pi can do both sides. Run `pi` (pick the worker model with `pi --model ...` or C
 The reviewer runs as a separate, session-less `pi -p` with read-only tools (`read`, `grep`, `find`, `ls`), so it can't edit the code. Pick a reviewer model from a different vendor than the worker's to get a real second opinion. To make pi the default reviewer, pick it in `./install.sh`.
 
 Reviews have no time limit. The worker runs each review in the background and, about every 2 minutes, tells you in one line what the reviewer is doing, read from `.git/ai-review.log`. If a review fails or is stopped, the loop ends and reports that round as unreviewed rather than continuing without a review.
-
-## 🎬 What a run looks like
-
-```
-You:     /review-loop make avg() return the average of a list of numbers
-
-Claude:  [implements: return sum(xs) / len(xs)]
-
-[review round 1/5]  ← Antigravity
-  - m.py:2: avg([]) raises ZeroDivisionError. Guard empty input.
-
-Claude:  agrees → raises ValueError on empty list
-
-[review round 2/5]  ← Antigravity
-  LGTM
-
-| Finding                     | Result | Reason |
-|-----------------------------|--------|--------|
-| ZeroDivisionError on []     | fixed  |        |
-```
 
 ## 🏗️ How it works
 
