@@ -1,14 +1,18 @@
 #!/bin/bash
 # usage: ai-review start                      before changing anything: records where the task begins
-#        ai-review <agy|claude|pi|codex|opencode> "<original task>" ["notes from previous rounds"]
-# env:   AI_REVIEWER (default agy), AI_REVIEW_MODEL (reviewer's --model, default: its own default),
+#        ai-review <default|agy|claude|pi|codex|opencode> "<original task>" ["notes from previous rounds"]
+# env:   AI_REVIEWER (what `default` means, default agy), AI_REVIEW_MODEL (reviewer's --model, default: its own default),
 #        AI_REVIEW_MAX_ROUNDS (default 5)
+#        Defaults for these come from ~/.config/review-loop/config (written by install.sh); the environment wins.
 # Watch a review live: tail -f .git/ai-review.log
 set -euo pipefail
 # Last line of every run, so a worker running this in the background knows when the output is complete.
 trap 'echo "[ai-review finished]"' EXIT
 
-reviewer="${1:-${AI_REVIEWER:-agy}}"
+cfg="${XDG_CONFIG_HOME:-$HOME/.config}/review-loop/config"
+[ -f "$cfg" ] && . "$cfg"
+reviewer="${1:-default}"
+[ "$reviewer" = default ] && reviewer="${AI_REVIEWER:-agy}"
 task="${2:-}"
 notes="${3:-}"
 max="${AI_REVIEW_MAX_ROUNDS:-5}"

@@ -40,6 +40,9 @@ EOF4
 chmod +x "$tmp/stub/agy" "$tmp/stub/pi" "$tmp/stub/codex" "$tmp/stub/opencode"
 export STUB_ARGS="$tmp/pi-args"
 export PATH="$tmp/stub:$PATH"
+# Ignore the user's installed defaults; the config case below writes its own.
+export XDG_CONFIG_HOME="$tmp/cfg"
+unset AI_REVIEWER AI_REVIEW_MODEL AI_REVIEW_MAX_ROUNDS
 fail() { echo "FAIL: $1"; exit 1; }
 
 cd "$tmp/repo"
@@ -115,5 +118,16 @@ for r in codex opencode; do
   grep -qE -- "--sandbox read-only|--agent plan" "$STUB_ARGS" || fail "$r reviewer not read-only"
   grep -q "→ " .git/ai-review.log || fail "$r tool calls not logged"
 done
+
+# `default` reads the installed config; the environment still wins over it.
+mkdir -p "$tmp/cfg/review-loop"
+printf 'AI_REVIEWER=${AI_REVIEWER:-pi}\nAI_REVIEW_MAX_ROUNDS=${AI_REVIEW_MAX_ROUNDS:-9}\n' > "$tmp/cfg/review-loop/config"
+"$script" start >/dev/null; c --allow-empty -m "config case"
+out=$("$script" default t)
+grep -q "round 1/9" <<<"$out" || fail "config rounds not used"
+grep -q "· pi ·" .git/ai-review.log || fail "config reviewer not used"
+c --allow-empty -m "config case 2"
+AI_REVIEWER=codex "$script" default t >/dev/null
+grep -q "· codex ·" .git/ai-review.log || fail "env didn't override config"
 
 echo "OK"

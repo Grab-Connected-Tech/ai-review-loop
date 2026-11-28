@@ -62,7 +62,10 @@ cd ~/Projects/review-loop
 ./install.sh
 ```
 
-The installer *symlinks* files into `~/.local/bin` and each CLI's command or skill folder (see [Components](#components)), so any edit in this repo takes effect immediately. Make sure `~/.local/bin` is on your `PATH`.
+The installer finds the AI CLIs on your machine, lets you pick which ones get `/review-loop` and which one reviews by default, and sets the round limit. It *symlinks* files into `~/.local/bin` and each CLI's command or skill folder (see [Components](#components)), so any edit in this repo takes effect immediately, and offers to add `~/.local/bin` to your `PATH`. Run it again any time to change your choices.
+
+- `./install.sh --yes`: no questions. Sets up every installed CLI and keeps your current defaults.
+- `./install.sh --uninstall`: removes everything it added.
 
 ### 3. Use it
 
@@ -107,11 +110,11 @@ Put options before the task, in any order:
 
 | Option | Default | What it does |
 |---|---|---|
-| `reviewer=NAME` | `agy` | Which CLI reviews: `agy`, `claude`, `pi`, `codex` or `opencode`. From Antigravity and Codex the default is `claude`, so a CLI never reviews its own work |
+| `reviewer=NAME` | picked at install (`agy`) | Which CLI reviews: `agy`, `claude`, `pi`, `codex` or `opencode` |
 | `model=NAME` | the CLI's own default | Reviewer model, passed as `--model` (e.g. `sonnet`, `openai/gpt-5.1`, `sonnet:high` for pi) |
-| `rounds=N` | `5` | Maximum review rounds before the loop stops |
+| `rounds=N` | picked at install (`5`) | Maximum review rounds before the loop stops |
 
-**Defaults for a whole project or machine** go in Claude Code settings (`.claude/settings.local.json` for one project, `~/.claude/settings.json` for everything). Per-task options override these.
+**Machine defaults** live in `~/.config/review-loop/config`, written by the installer. **Per-project defaults** go in environment variables, for example in Claude Code settings (`.claude/settings.local.json`); they override the config file. Per-task options override both.
 
 ```json
 { "env": { "AI_REVIEWER": "claude", "AI_REVIEW_MODEL": "opus", "AI_REVIEW_MAX_ROUNDS": "3" } }
@@ -125,7 +128,7 @@ pi can do both sides. Run `pi` (pick the worker model with `pi --model ...` or C
 /review-loop reviewer=pi model=openai/gpt-5.1 add retry to the webhook handler
 ```
 
-The reviewer runs as a separate, session-less `pi -p` with read-only tools (`read`, `grep`, `find`, `ls`), so it can't edit the code. Pick a reviewer model from a different vendor than the worker's to get a real second opinion. To make pi the default reviewer, set `AI_REVIEWER=pi` in your shell.
+The reviewer runs as a separate, session-less `pi -p` with read-only tools (`read`, `grep`, `find`, `ls`), so it can't edit the code. Pick a reviewer model from a different vendor than the worker's to get a real second opinion. To make pi the default reviewer, pick it in `./install.sh`.
 
 Reviews have no time limit. The worker runs each review in the background and, about every 2 minutes, tells you in one line what the reviewer is doing, read from `.git/ai-review.log`. If a review fails or is stopped, the loop ends and reports that round as unreviewed rather than continuing without a review.
 
@@ -171,7 +174,7 @@ flowchart TD
 | [`commands/claude/review-loop.md`](commands/claude/review-loop.md) | `~/.claude/commands/`, `~/.pi/agent/prompts/`, `~/.config/opencode/commands/` | `/review-loop` for Claude Code, pi or opencode as worker |
 | [`commands/skills/review-loop/`](commands/skills/review-loop/SKILL.md) | `~/.gemini/config/skills/`, `~/.agents/skills/` | The same loop as a skill, for Antigravity or Codex as worker |
 | [`commands/gemini/review-loop.toml`](commands/gemini/review-loop.toml) | `~/.gemini/commands/` | Same loop for Gemini CLI as worker. *Inactive*: Gemini CLI no longer accepts AI Pro/Ultra logins (see [History](#-history)). |
-| [`install.sh`](install.sh) | | Symlinks everything into place |
+| [`install.sh`](install.sh) | | Interactive setup: links the chosen workers and writes `~/.config/review-loop/config` |
 | [`test/check.sh`](test/check.sh) | | Self-check with a stand-in reviewer (uses no quota) |
 
 ### The reviewer prompt
@@ -212,7 +215,7 @@ To change what reviewers focus on (security, performance, house style), edit thi
 ## 🔌 Adding another AI
 
 1. **As a reviewer:** add a branch to the `case` in `run_reviewer` in [`bin/ai-review`](bin/ai-review) that runs the CLI headless and read-only and prints only its final reply (`claude)` is the one-line example), and add the name to the list of allowed reviewers. Then use `/review-loop reviewer=NAME ...`.
-2. **As a worker (optional):** link `commands/claude/review-loop.md` (a `$ARGUMENTS` command) or `commands/skills/review-loop` (a skill) into that CLI's folder with an `ln` line in `install.sh`.
+2. **As a worker (optional):** add a row to the arrays at the top of `install.sh`, pointing at `commands/claude/review-loop.md` (a `$ARGUMENTS` command) or `commands/skills/review-loop` (a skill).
 
 ## 🧪 Testing
 
