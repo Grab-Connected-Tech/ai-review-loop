@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🔁 ai-review-loop
+# 🔁 review-loop
 
 **One AI writes the code. A different AI reviews it. They go back and forth until the reviewer says LGTM.**
 
@@ -28,7 +28,7 @@ Claude does the task ─▶ copy diff ─▶ paste to Gemini ─▶ copy review 
                          ...repeat until clean, by hand
 ```
 
-**ai-review-loop removes the copy-paste.** You type one command and get back finished work plus a table of what the reviewer found, what was fixed and why anything was rejected. That means fewer tickets bounced back from QA.
+**review-loop removes the copy-paste.** You type one command and get back finished work plus a table of what the reviewer found, what was fixed and why anything was rejected. That means fewer tickets bounced back from QA.
 
 ## ✨ What you get
 
@@ -54,11 +54,11 @@ Claude does the task ─▶ copy diff ─▶ paste to Gemini ─▶ copy review 
 
 > The Claude Code **VS Code extension** can run the loop as the worker on its own. The standalone `claude` CLI is only needed if Claude should be a *reviewer*.
 
-### 2. Install ai-review-loop
+### 2. Install review-loop
 
 ```bash
-git clone https://github.com/Grab-Connected-Tech/ai-review-loop.git ~/Projects/ai-review-loop
-cd ~/Projects/ai-review-loop
+git clone https://github.com/Grab-Connected-Tech/review-loop.git ~/Projects/review-loop
+cd ~/Projects/review-loop
 ./install.sh
 ```
 
