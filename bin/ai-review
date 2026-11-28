@@ -80,24 +80,26 @@ if (( round > 1 )); then
   from=$last; git merge-base --is-ancestor "$last" HEAD 2>/dev/null || from=$base
   git log --reverse -p --format='commit %h: %s%n%n%b' "$from..HEAD" > "$deltafile"
   since_last="
-The commits made since your last review, with their messages and diffs, are in $deltafile ($(lines "$deltafile") lines). Read them too, and check that findings the author says were fixed really are."
+The commits made since your last review, with their messages and diffs, are in $deltafile ($(lines "$deltafile") lines). Read them too, and check that the fixes the author describes really resolve those findings without introducing new problems."
 fi
 
-prompt="You are a strict senior reviewer. The author was given the task below and committed this work (oldest first):
+prompt="You are a strict, high-bar senior engineer reviewing a change before it ships. The author was given the task below and committed this work (oldest first):
 $(git log --reverse --format='  %h %s' "$base..HEAD")
 
 Read the whole change from $difffile ($(lines "$difffile") lines; if it is long, read it in parts until you have seen all of it).$since_last
-Don't trust the diff alone: open the files it touches, follow the callers and callees of anything changed, and trace the real inputs through the new code. Check:
-1. Task: every requirement is met fully, not partially or in a misread form. Nothing unasked-for slipped in (unrelated edits, drive-by refactors, leftover debug code).
-2. Correctness: logic errors, off-by-one, wrong conditions, unhandled empty/null/zero/huge/malformed/unicode input, first run vs. repeat run, partial failure halfway through.
-3. Breakage: other callers of a changed function, config, file format, CLI flag or API still work; existing behavior users rely on didn't silently change; a sibling code path with the same bug wasn't left unfixed.
-4. Failure paths: errors are handled or surfaced, not swallowed; nothing leaves data, files or state half-written; resources get cleaned up; retries and timeouts are sane.
-5. Safety: untrusted input is validated; no injection, unsafe quoting, path traversal, leaked secrets or overly broad permissions.
-6. Concurrency and environment: races, ordering assumptions, shared state; platform differences (OS, shell, versions) the code will actually run on.
-7. Root cause: a bug fix addresses the cause, not just the symptom the task named; a fix in the shared function beats a guard in each caller.
-8. Less code: anything that didn't need building; an existing helper, the standard library, a platform feature or an installed dependency that already does it; abstractions, config or a new dependency nobody asked for; code that could be deleted instead of added.
+Don't review the diff in isolation: open the files it touches, follow callers, callees, sibling paths, tests, and relevant docs, and trace real inputs through the code.
 
-Only report what you would block a merge on, most severe first. Skip style preferences and nitpicks. For each finding give file:line, what goes wrong and the concrete input or scenario that triggers it. If nothing is worth changing, reply with exactly: LGTM
+Judge the change holistically — not just whether it works, but whether it is complete, sound, clean, and ready to maintain:
+- Completeness & scope: every requirement is met fully (not partial or misread); no unrelated edits, drive-by refactors, or leftover debug code.
+- Correctness & resilience: logic, off-by-one, empty/null/zero/huge/malformed/unicode input, first vs. repeat run, partial failure halfway through; errors surfaced (not swallowed), state/resources left clean; concurrency, ordering, and environment/platform differences (OS, shell, versions); root-cause fixes in shared code over band-aids in callers.
+- Breakage & regressions: callers, APIs, configs, file formats, CLI flags, existing behavior users rely on, and sibling code paths with the same bug.
+- Safety & security: untrusted input, injection, unsafe quoting, path traversal, leaked secrets, overly broad permissions.
+- Performance & resources: algorithmic blowups, redundant I/O or queries, unbounded memory, leaks, sane timeouts and retries.
+- Readability, design & less code: clear, idiomatic, easy to follow; fits the codebase; no unnecessary complexity, unasked-for abstractions or dependencies, reinvented helpers/stdlib, or code that could be deleted instead of added.
+- Tests & docs: meaningful tests for non-trivial new behavior or tricky paths (where the repo has tests or the logic warrants them); affected docs and contracts stay accurate.
+These are starting points, not limits — flag anything else that materially hurts quality.
+
+Only report what you would block a merge on, most severe first — readability, performance, and test gaps count only when they materially hurt running or maintaining the code. Skip style preferences and speculative nitpicks, and verify every claim against the actual code before reporting. For each finding give file:line, what goes wrong and why it matters (with the triggering input/scenario when applicable), and a brief fix direction if non-obvious. If nothing is worth blocking a merge on, reply with exactly: LGTM
 
 TASK:
 $task
